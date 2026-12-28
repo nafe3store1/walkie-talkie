@@ -147,6 +147,7 @@ public class ChatActivity extends Activity implements SyncService.Listener {
     @Override
     protected void onResume() {
         super.onResume();
+        SyncService.foreground = true;
         SyncService.listener = this;
         refresh();
     }
@@ -154,6 +155,7 @@ public class ChatActivity extends Activity implements SyncService.Listener {
     @Override
     protected void onPause() {
         super.onPause();
+        SyncService.foreground = false;
         if (SyncService.listener == this) SyncService.listener = null;
     }
 
@@ -186,6 +188,7 @@ public class ChatActivity extends Activity implements SyncService.Listener {
         if (text.isEmpty()) return;
         db.insertOutgoing(peer, kind, text, "", 0);
         input.setText("");
+        SyncService.nudge();
         refresh();
         SyncService.start(this);
     }
@@ -210,6 +213,7 @@ public class ChatActivity extends Activity implements SyncService.Listener {
             paintChips();
             if (f != null && f.exists()) {
                 db.insertOutgoing(peer, "voice", "", f.getAbsolutePath(), dur);
+                SyncService.nudge();
                 refresh();
                 SyncService.start(this);
             }
