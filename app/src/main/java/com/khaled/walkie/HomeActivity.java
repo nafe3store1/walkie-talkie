@@ -27,6 +27,10 @@ public class HomeActivity extends Activity implements SyncService.Listener {
     private Prefs prefs;
     private Db db;
     private TextView subtitle;
+    private TextView updateBar;
+    private String latestVersion = "";
+    private boolean latestNewer = false;
+    private boolean latestDownloaded = false;
 
     @Override
     protected void onCreate(Bundle b) {
@@ -47,16 +51,16 @@ public class HomeActivity extends Activity implements SyncService.Listener {
         root.setBackgroundColor(Ui.BG);
 
         LinearLayout header = Ui.header(this, "دفتر الأرقام", prefs.name() + " · " + prefs.phone());
-        TextView update = Ui.pillButton(this, "تحديث", 0x33FFFFFF, Ui.WHITE);
-        update.setTextSize(13);
-        update.setPadding(Ui.dp(this, 14), Ui.dp(this, 8), Ui.dp(this, 14), Ui.dp(this, 8));
-        update.setOnClickListener(new View.OnClickListener() {
+        TextView menu = Ui.pillButton(this, "☰", 0x33FFFFFF, Ui.WHITE);
+        menu.setTextSize(16);
+        menu.setPadding(Ui.dp(this, 16), Ui.dp(this, 6), Ui.dp(this, 16), Ui.dp(this, 6));
+        menu.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                Updater.checkAndInstall(HomeActivity.this, true);
+                showMenu();
             }
         });
-        header.addView(update);
+        header.addView(menu);
 
         TextView share = Ui.pillButton(this, "مشاركة", 0x33FFFFFF, Ui.WHITE);
         share.setTextSize(13);
@@ -66,15 +70,23 @@ public class HomeActivity extends Activity implements SyncService.Listener {
         share.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                Intent send = new Intent(Intent.ACTION_SEND);
-                send.setType("text/plain");
-                send.putExtra(Intent.EXTRA_SUBJECT, "تطبيق ووكي توكي");
-                send.putExtra(Intent.EXTRA_TEXT, "تطبيق ووكي توكي — نزّله من هنا:\nhttps://github.com/nafe3store1/walkie-talkie/releases/latest");
-                startActivity(Intent.createChooser(send, "شارك التطبيق"));
+                shareApp();
             }
         });
         header.addView(share, shlp);
         root.addView(header, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        updateBar = Ui.text(this, "", 13, 0xFF4A3B00, true);
+        updateBar.setBackgroundColor(0xFFFFE58A);
+        updateBar.setPadding(Ui.dp(this, 16), Ui.dp(this, 10), Ui.dp(this, 16), Ui.dp(this, 10));
+        updateBar.setVisibility(View.GONE);
+        updateBar.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                doUpdate();
+            }
+        });
+        root.addView(updateBar, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
         ScrollView scroll = new ScrollView(this);
         list = new LinearLayout(this);
@@ -102,9 +114,10 @@ public class HomeActivity extends Activity implements SyncService.Listener {
 
         setContentView(root);
         SyncService.start(this);
+        Updater.cleanOld(this);
         refresh();
         syncContacts();
-        Updater.checkAndInstall(this, false);
+        checkUpdate();
     }
 
     @Override
@@ -140,6 +153,80 @@ public class HomeActivity extends Activity implements SyncService.Listener {
 
     @Override
     public void onIncomingCall(String callId, String from, String name) {
+    }
+
+    private void checkUpdate() {
+        Updater.check(this, new Updater.Callback() {
+            @Override
+            public void onChecked(String latest, boolean newer, boolean downloaded) {
+                latestVersion = latest;
+                latestNewer = newer;
+                latestDownloaded = downloaded;
+                if (newer) {
+                    updateBar.setVisibility(View.VISIBLE);
+                    updateBar.setText("نسخة جديدة " + latest + " متاحة — اضغط للتحديث (عندك " + Updater.currentVersion() + ")");
+                } else {
+                    updateBar.setVisibility(View.GONE);
+                }
+            }
+
+            @Override
+            public void onFailed(String why) {
+            }
+        });
+    }
+
+    private void doUpdate() {
+        if (!latestNewer) {
+            Toast.makeText(this, "أنت على أحدث نسخة (" + Updater.currentVersion() + ")", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        java.io.File have = Updater.cachedFile(this, latestVersion);
+        if (have != null) {
+            Updater.installFile(this, have);
+            return;
+        }
+        updateBar.setText("بننزّل نسخة " + latestVersion + "…");
+        Updater.downloadAndInstall(this, new Updater.Callback() {
+            @Override
+            public void onChecked(String latest, boolean newer, boolean downloaded) {
+                latestDownloaded = true;
+                updateBar.setText("النسخة اتنزلت — كمّل التثبيت من شاشة أندرويد");
+            }
+
+            @Override
+            public void onFailed(String why) {
+                updateBar.setText("التنزيل فشل — اضغط للتحديث تاني");
+            }
+        });
+    }
+
+    private void showMenu() {
+        String versionLine = "عندك النسخة " + Updater.currentVersion()
+                + (latestVersion.isEmpty() ? "" : (" · المتاح " + latestVersion));
+        final String[] items = new String[]{
+                "تحديث التطبيق — " + versionLine,
+                "مشاركة التطبيق",
+                "إغلاق"
+        };
+        new AlertDialog.Builder(this)
+                .setTitle("ووكي توكي")
+                .setItems(items, new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dialog, int which) {
+                        if (which == 0) doUpdate();
+                        else if (which == 1) shareApp();
+                    }
+                })
+                .show();
+    }
+
+    private void shareApp() {
+        Intent send = new Intent(Intent.ACTION_SEND);
+        send.setType("text/plain");
+        send.putExtra(Intent.EXTRA_SUBJECT, "تطبيق ووكي توكي");
+        send.putExtra(Intent.EXTRA_TEXT, "تطبيق ووكي توكي — نزّله من هنا:\nhttps://github.com/nafe3store1/walkie-talkie/releases/latest");
+        startActivity(Intent.createChooser(send, "شارك التطبيق"));
     }
 
     private void refresh() {
