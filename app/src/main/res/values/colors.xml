@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="bg">#F2F5F7</color>
+    <color name="header">#0B6E5B</color>
+    <color name="headerDark">#095A4A</color>
+    <color name="accent">#16A34A</color>
+    <color name="red">#DC2626</color>
+    <color name="text">#10231F</color>
+    <color name="muted">#5B6B67</color>
+    <color name="white">#FFFFFF</color>
+    <color name="line">#E2E8EA</color>
+    <color name="bubbleMine">#D9FDD3</color>
+    <color name="bubbleTheirs">#FFFFFF</color>
+</resources>
