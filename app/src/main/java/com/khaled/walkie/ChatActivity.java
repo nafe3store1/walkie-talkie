@@ -204,6 +204,11 @@ public class ChatActivity extends Activity implements SyncService.Listener {
 
     private void toggleRecording() {
         if (!recording) {
+            if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO}, 21);
+                Toast.makeText(this, "اسمح للتطبيق بالمايك عشان تسجل", Toast.LENGTH_LONG).show();
+                return;
+            }
             recorder = new Recorder();
             if (!recorder.start(this)) {
                 Toast.makeText(this, "مش قادرين نفتح المايك — اسمح للتطبيق بالتسجيل", Toast.LENGTH_LONG).show();
