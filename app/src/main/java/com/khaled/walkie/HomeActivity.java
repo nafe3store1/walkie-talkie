@@ -123,6 +123,12 @@ public class HomeActivity extends Activity implements SyncService.Listener {
     }
 
     @Override
+    public void onBackPressed() {
+        // home screen: leave normally. The foreground service keeps receiving.
+        super.onBackPressed();
+    }
+
+    @Override
     public void onDataChanged(String peer) {
         runOnUiThread(new Runnable() {
             @Override
