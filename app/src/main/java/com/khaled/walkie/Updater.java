@@ -22,8 +22,8 @@ import java.net.URL;
 public class Updater {
 
     public static final String REPO = "nafe3store1/walkie-talkie";
-    public static final int VERSION_CODE = 6;
-    public static final String VERSION_NAME = "1.5";
+    public static final int VERSION_CODE = 8;
+    public static final String VERSION_NAME = "1.7";
     private static boolean running = false;
 
     public static void checkAndInstall(final Activity act, final boolean manual) {
