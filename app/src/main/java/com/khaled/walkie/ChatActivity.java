@@ -160,6 +160,15 @@ public class ChatActivity extends Activity implements SyncService.Listener {
     }
 
     @Override
+    public void onBackPressed() {
+        // never leave the user stranded: the contact list is always the way back
+        Intent home = new Intent(this, HomeActivity.class);
+        home.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        startActivity(home);
+        finish();
+    }
+
+    @Override
     public void onDataChanged(final String changedPeer) {
         runOnUiThread(new Runnable() {
             @Override
