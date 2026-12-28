@@ -2,9 +2,6 @@ package com.khaled.walkie;
 
 import android.app.Activity;
 import android.content.Context;
-import android.content.Intent;
-import android.net.Uri;
-import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.widget.Toast;
@@ -18,67 +15,153 @@ import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 
-/** Checks GitHub Releases for a newer build and installs it from inside the app. */
+/** In-app updates: read GitHub Releases, download the APK, hand it to the installer. */
 public class Updater {
 
     public static final String REPO = "nafe3store1/walkie-talkie";
-    public static final int VERSION_CODE = 14;
-    public static final String VERSION_NAME = "2.3";
-    private static boolean running = false;
+    public static final int VERSION_CODE = 15;
+    public static final String VERSION_NAME = "2.4";
 
-    public static void checkAndInstall(final Activity act, final boolean manual) {
-        if (running) return;
-        running = true;
-        if (manual) toast(act, "بنتأكد لو في نسخة جديدة…");
+    public interface Callback {
+        /** newer == false means this build is already the latest. */
+        void onChecked(String latestVersion, boolean newer, boolean downloaded);
+        void onFailed(String why);
+    }
+
+    private static boolean busy = false;
+
+    public static String currentVersion() {
+        return VERSION_NAME;
+    }
+
+    /** Looks at the latest release; never downloads on its own. */
+    public static void check(final Context ctx, final Callback cb) {
         new Thread(new Runnable() {
             @Override
             public void run() {
                 try {
                     JSONObject rel = new JSONObject(http("https://api.github.com/repos/" + REPO + "/releases/latest"));
                     final String tag = rel.optString("tag_name", "");
-                    JSONArray assets = rel.optJSONArray("assets");
-                    String apkUrl = null;
-                    String apkName = "walkie.apk";
-                    if (assets != null) {
-                        for (int i = 0; i < assets.length(); i++) {
-                            JSONObject a = assets.getJSONObject(i);
-                            String n = a.optString("name", "");
-                            if (n.endsWith(".apk")) {
-                                apkUrl = a.optString("browser_download_url");
-                                apkName = n;
-                                break;
-                            }
-                        }
-                    }
-                    if (apkUrl == null) {
-                        if (manual) toastOn(act, "مفيش نسخة جديدة متاحة");
-                        return;
-                    }
-                    String clean = tag.startsWith("v") || tag.startsWith("V") ? tag.substring(1) : tag;
-                    if (!isNewer(clean, VERSION_NAME)) {
-                        if (manual) toastOn(act, "أنت على أحدث نسخة (" + VERSION_NAME + ")");
-                        return;
-                    }
-                    final String url = apkUrl;
-                    final String fname = apkName;
-                    File dir = new File(act.getCacheDir(), "updates");
-                    if (!dir.exists()) dir.mkdirs();
-                    final File out = new File(dir, fname);
-                    download(url, out);
-                    act.runOnUiThread(new Runnable() {
+                    final String clean = tag.startsWith("v") || tag.startsWith("V") ? tag.substring(1) : tag;
+                    final boolean newer = isNewer(clean, VERSION_NAME);
+                    final String url = apkUrl(rel);
+                    final String name = apkName(rel);
+                    if (url != null) remember(ctx, url, name);
+                    final boolean have = cachedFile(ctx, clean) != null;
+                    main(new Runnable() {
                         @Override
                         public void run() {
-                            toastOn(act, "نسخة " + tag + " جاهزة — جاري التثبيت");
-                            install(act, out);
+                            cb.onChecked(clean, newer, have);
                         }
                     });
                 } catch (Exception e) {
-                    if (manual) toastOn(act, "مش عارفين نوصل بجيت هب دلوقتي");
-                } finally {
-                    running = false;
+                    main(new Runnable() {
+                        @Override
+                        public void run() {
+                            cb.onFailed("مش عارفين نوصل بجيت هب دلوقتي");
+                        }
+                    });
                 }
             }
         }).start();
+    }
+
+    /** Downloads the pending release, then installs it. */
+    public static void downloadAndInstall(final Activity act, final Callback cb) {
+        if (busy) return;
+        busy = true;
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    JSONObject rel = new JSONObject(http("https://api.github.com/repos/" + REPO + "/releases/latest"));
+                    String tag = rel.optString("tag_name", "");
+                    String clean = tag.startsWith("v") || tag.startsWith("V") ? tag.substring(1) : tag;
+                    String url = apkUrl(rel);
+                    String name = apkName(rel);
+                    if (url == null) throw new Exception("no apk");
+                    File out = new File(ApkProvider.cacheDir(act), "walkie-" + clean + ".apk");
+                    if (!out.exists() || out.length() == 0) download(url, out);
+                    final File apk = out;
+                    main(new Runnable() {
+                        @Override
+                        public void run() {
+                            cb.onChecked("", false, true);
+                            ApkProvider.install(act, apk);
+                        }
+                    });
+                } catch (Exception e) {
+                    main(new Runnable() {
+                        @Override
+                        public void run() {
+                            cb.onFailed("التنزيل فشل — جرّب تاني");
+                        }
+                    });
+                } finally {
+                    busy = false;
+                }
+            }
+        }).start();
+    }
+
+    /** Installs an APK already sitting in the cache. */
+    public static void installCached(Activity act) {
+        File f = ApkProvider.cached(act);
+        if (f == null) {
+            toast(act, "مفيش نسخة متزّلة");
+            return;
+        }
+        ApkProvider.install(act, f);
+    }
+
+    public static void installFile(Activity act, File f) {
+        ApkProvider.install(act, f);
+    }
+
+    /** Called at start: drop installers we already handed over. */
+    public static void cleanOld(Context ctx) {
+        File dir = ApkProvider.cacheDir(ctx);
+        File[] files = dir.listFiles();
+        if (files == null) return;
+        for (File f : files) {
+            if (System.currentTimeMillis() - f.lastModified() > 24L * 60 * 60 * 1000) f.delete();
+        }
+    }
+
+    public static File cachedFile(Context ctx, String version) {
+        File f = new File(ApkProvider.cacheDir(ctx), "walkie-" + version + ".apk");
+        return (f.exists() && f.length() > 0) ? f : null;
+    }
+
+    // ---------------- helpers ----------------
+
+    private static String apkUrl(JSONObject rel) {
+        JSONArray assets = rel.optJSONArray("assets");
+        if (assets == null) return null;
+        for (int i = 0; i < assets.length(); i++) {
+            JSONObject a = assets.optJSONObject(i);
+            if (a != null && a.optString("name", "").endsWith(".apk")) return a.optString("browser_download_url");
+        }
+        return null;
+    }
+
+    private static String apkName(JSONObject rel) {
+        JSONArray assets = rel.optJSONArray("assets");
+        if (assets == null) return "walkie.apk";
+        for (int i = 0; i < assets.length(); i++) {
+            JSONObject a = assets.optJSONObject(i);
+            if (a != null && a.optString("name", "").endsWith(".apk")) return a.optString("name");
+        }
+        return "walkie.apk";
+    }
+
+    private static void remember(Context c, String url, String name) {
+        c.getSharedPreferences("walkie", Context.MODE_PRIVATE).edit()
+                .putString("pendingApkUrl", url).putString("pendingApkName", name).apply();
+    }
+
+    public static String pendingUrl(Context c) {
+        return c.getSharedPreferences("walkie", Context.MODE_PRIVATE).getString("pendingApkUrl", "");
     }
 
     private static boolean isNewer(String remote, String local) {
@@ -128,24 +211,11 @@ public class Updater {
         c.disconnect();
     }
 
-    private static void install(Context c, File apk) {
-        Intent i = new Intent(Intent.ACTION_VIEW);
-        i.setDataAndType(Uri.fromFile(apk), "application/vnd.android.package-archive");
-        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        c.startActivity(i);
+    private static void main(Runnable r) {
+        new Handler(Looper.getMainLooper()).post(r);
     }
 
     private static void toast(Context c, String s) {
         Toast.makeText(c, s, Toast.LENGTH_SHORT).show();
-    }
-
-    private static void toastOn(final Activity a, final String s) {
-        new Handler(Looper.getMainLooper()).post(new Runnable() {
-            @Override
-            public void run() {
-                Toast.makeText(a, s, Toast.LENGTH_SHORT).show();
-            }
-        });
     }
 }
