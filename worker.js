@@ -77,6 +77,10 @@ export class Room {
     this.socks.push(me);
     this.broadcast({ t: 'peer-joined', who: me.who, peers: this.socks.length }, me);
     try { server.send(JSON.stringify({ t: 'hello', peers: this.socks.length, floor: this.floor })); } catch (e) {}
+    // someone joins while the other side is already talking: let them listen right away
+    if (this.floor !== null && this.floor !== me.who) {
+      try { server.send(JSON.stringify({ t: 'peer-talking', who: this.floor })); } catch (e) {}
+    }
 
     server.addEventListener('message', (ev) => {
       const data = ev.data;
