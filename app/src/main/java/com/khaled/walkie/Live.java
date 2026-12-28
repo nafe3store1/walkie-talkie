@@ -6,8 +6,11 @@ import android.media.AudioRecord;
 import android.media.AudioTrack;
 import android.media.MediaRecorder;
 
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.io.RandomAccessFile;
 import java.net.InetSocketAddress;
 import java.security.SecureRandom;
 import java.util.Random;
@@ -16,21 +19,25 @@ import javax.net.ssl.SSLSocket;
 import javax.net.ssl.SSLSocketFactory;
 
 /**
- * Live push-to-talk audio over a WebSocket to the Cloudflare Durable Object room.
- * Sender: AudioRecord 16 kHz mono 16-bit, 20 ms frames (640 bytes).
- * Receiver: AudioTrack in streaming mode with a small jitter buffer.
+ * Live push-to-talk over a WebSocket to the Cloudflare room.
  *
- * Not wired into the UI yet: the call screen still sends recorded clips.
+ * Half duplex like a real walkie-talkie: the room grants the "floor" to one
+ * side at a time. While I hold the floor I transmit and the other side is muted;
+ * when I let go the floor is free and I can hear the other side.
+ * The whole call is written to a local WAV so it stays in the conversation.
  */
 public class Live {
 
     public interface Listener {
-        void onState(String state);
+        void onState(String state);      // connecting | connected | failed | closed
+        void onFloor(boolean granted);   // I got the floor / lost it
+        void onBusy();                   // someone else is talking
+        void onPeerTalking(boolean talking);
     }
 
     private static final String HOST = "walkie.systemsn3.workers.dev";
     private static final int SAMPLE_RATE = 16000;
-    private static final int FRAME_BYTES = 640; // 20 ms of 16-bit mono
+    private static final int FRAME_BYTES = 640; // 20 ms, 16-bit mono
 
     private SSLSocket socket;
     private InputStream in;
@@ -38,15 +45,28 @@ public class Live {
     private volatile boolean open = false;
     private volatile boolean sending = false;
     private volatile boolean playing = false;
+    private volatile boolean muted = true;
+    private volatile boolean pressing = false;
+    private volatile boolean haveFloor = false;
 
+    private String who = "";
     private Thread micThread;
     private Thread playThread;
     private AudioRecord record;
     private AudioTrack track;
     private Listener listener;
 
+    private File wav;
+    private RandomAccessFile wavFile;
+    private long wavBytes = 0;
+
+    public File recording() {
+        return wav;
+    }
+
     public boolean connect(String room, String who, Listener l) {
         this.listener = l;
+        this.who = who;
         try {
             SSLSocketFactory f = (SSLSocketFactory) SSLSocketFactory.getDefault();
             SSLSocket s = (SSLSocket) f.createSocket();
@@ -57,7 +77,7 @@ public class Live {
             out = s.getOutputStream();
 
             String key = newKey();
-            String req = "GET /live?room=" + room + "&who=" + who + " HTTP/1.1\r\n"
+            String req = "GET /live?room=" + java.net.URLEncoder.encode(room, "UTF-8") + "&who=" + java.net.URLEncoder.encode(who, "UTF-8") + " HTTP/1.1\r\n"
                     + "Host: " + HOST + "\r\n"
                     + "Upgrade: websocket\r\n"
                     + "Connection: Upgrade\r\n"
@@ -74,10 +94,12 @@ public class Live {
             }
             String line;
             while ((line = readLine()) != null && !line.isEmpty()) {
-                // skip headers
+                // headers
             }
             open = true;
             state("connected");
+            startPlay();
+            startKeepAlive();
             return true;
         } catch (Exception e) {
             close();
@@ -102,11 +124,52 @@ public class Live {
         return android.util.Base64.encodeToString(b, android.util.Base64.NO_WRAP);
     }
 
+    // ---------------- floor control ----------------
+
+    public void press() {
+        if (!open) return;
+        pressing = true;
+        sendText("{\"t\":\"floor\",\"who\":\"" + who + "\"}");
+    }
+
+    public void release() {
+        pressing = false;
+        if (haveFloor) {
+            haveFloor = false;
+            stopMic();
+            sendText("{\"t\":\"release\",\"who\":\"" + who + "\"}");
+            muted = false;
+        }
+        if (listener != null) listener.onFloor(false);
+    }
+
+    private synchronized void sendText(String s) {
+        try {
+            byte[] payload = s.getBytes("UTF-8");
+            out.write(0x81);
+            if (payload.length < 126) {
+                out.write(0x80 | payload.length);
+            } else {
+                out.write(0x80 | 126);
+                out.write((payload.length >> 8) & 0xff);
+                out.write(payload.length & 0xff);
+            }
+            byte[] mask = new byte[4];
+            new Random().nextBytes(mask);
+            out.write(mask);
+            for (int i = 0; i < payload.length; i++) out.write(payload[i] ^ mask[i % 4]);
+            out.flush();
+        } catch (Exception e) {
+            open = false;
+        }
+    }
+
     // ---------------- sending ----------------
 
-    public void startMic() {
+    private void startMic() {
         if (!open || sending) return;
         sending = true;
+        muted = true; // half duplex: I don't hear while I talk
         micThread = new Thread(new Runnable() {
             @Override
             public void run() {
@@ -124,10 +187,13 @@ public class Live {
                             if (n <= 0) break;
                             read += n;
                         }
-                        if (read == FRAME_BYTES) sendFrame(frame);
+                        if (read == FRAME_BYTES) {
+                            sendBinary(frame);
+                            appendWav(frame);
+                        }
                     }
                 } catch (Exception e) {
-                    // fall through to cleanup
+                    // cleanup below
                 } finally {
                     try {
                         if (record != null) {
@@ -144,30 +210,24 @@ public class Live {
         micThread.start();
     }
 
-    public void stopMic() {
+    private void stopMic() {
         sending = false;
         if (micThread != null) {
             try {
-                micThread.join(500);
+                micThread.join(400);
             } catch (InterruptedException ignored) {
             }
             micThread = null;
         }
     }
 
-    private synchronized void sendFrame(byte[] payload) {
+    private synchronized void sendBinary(byte[] payload) {
         try {
-            out.write(0x82); // FIN + binary
+            out.write(0x82);
             int len = payload.length;
-            if (len < 126) {
-                out.write(0x80 | len);
-            } else if (len < 65536) {
-                out.write(0x80 | 126);
-                out.write((len >> 8) & 0xff);
-                out.write(len & 0xff);
-            } else {
-                return;
-            }
+            out.write(0x80 | 126);
+            out.write((len >> 8) & 0xff);
+            out.write(len & 0xff);
             byte[] mask = new byte[4];
             new Random().nextBytes(mask);
             out.write(mask);
@@ -182,7 +242,27 @@ public class Live {
 
     // ---------------- receiving ----------------
 
-    public void startPlay() {
+    private Thread keepAlive;
+
+    private void startKeepAlive() {
+        keepAlive = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                while (open) {
+                    try {
+                        Thread.sleep(20000);
+                    } catch (InterruptedException e) {
+                        return;
+                    }
+                    if (open) sendText("{\"t\":\"ping\",\"who\":\"" + who + "\"}");
+                }
+            }
+        });
+        keepAlive.setDaemon(true);
+        keepAlive.start();
+    }
+
+    private void startPlay() {
         if (!open || playing) return;
         playing = true;
         playThread = new Thread(new Runnable() {
@@ -193,15 +273,23 @@ public class Live {
                     track = new AudioTrack(AudioManager.STREAM_MUSIC, SAMPLE_RATE,
                             AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT,
                             Math.max(min, FRAME_BYTES * 8), AudioTrack.MODE_STREAM);
+                    track.setStereoVolume(1f, 1f);
                     track.play();
                     while (playing && open) {
                         byte[] payload = readFrame();
                         if (payload == null) break;
-                        if (payload.length > 1 && payload[0] == '{') continue; // control message
-                        track.write(payload, 0, payload.length);
+                        if (payload.length == 0) continue;
+                        if (payload.length > 1 && payload[0] == '{') {
+                            handleControl(new String(payload, "UTF-8"));
+                            continue;
+                        }
+                        if (!muted) {
+                            track.write(payload, 0, payload.length);
+                            appendWav(payload);
+                        }
                     }
                 } catch (Exception e) {
-                    // fall through
+                    // cleanup below
                 } finally {
                     try {
                         if (track != null) {
@@ -218,14 +306,31 @@ public class Live {
         playThread.start();
     }
 
-    public void stopPlay() {
-        playing = false;
-        if (playThread != null) {
-            try {
-                playThread.join(500);
-            } catch (InterruptedException ignored) {
+    private void handleControl(String json) {
+        try {
+            org.json.JSONObject o = new org.json.JSONObject(json);
+            String t = o.optString("t");
+            if ("granted".equals(t)) {
+                haveFloor = true;
+                if (!pressing) {
+                    // pressed and released before the answer arrived
+                    haveFloor = false;
+                    sendText("{\"t\":\"release\",\"who\":\"" + who + "\"}");
+                    return;
+                }
+                if (listener != null) listener.onFloor(true);
+                startMic();
+            } else if ("busy".equals(t)) {
+                haveFloor = false;
+                if (listener != null) listener.onBusy();
+            } else if ("peer-talking".equals(t)) {
+                muted = false;
+                if (listener != null) listener.onPeerTalking(true);
+            } else if ("floor-free".equals(t)) {
+                muted = false;
+                if (listener != null) listener.onPeerTalking(false);
             }
-            playThread = null;
+        } catch (Exception ignored) {
         }
     }
 
@@ -254,8 +359,8 @@ public class Live {
             if (mask != null) {
                 for (int i = 0; i < payload.length; i++) payload[i] ^= mask[i % 4];
             }
-            if (opcode == 0x8) return null; // close
-            if (opcode == 0x9) return new byte[0]; // ping, ignore
+            if (opcode == 0x8) return null;
+            if (opcode == 0x9) return new byte[0];
             return payload;
         } catch (Exception e) {
             return null;
@@ -271,12 +376,87 @@ public class Live {
         }
     }
 
+    // ---------------- call recording (WAV) ----------------
+
+    public void startRecording(File dir) {
+        try {
+            if (!dir.exists()) dir.mkdirs();
+            wav = new File(dir, "call-" + System.currentTimeMillis() + ".wav");
+            wavFile = new RandomAccessFile(wav, "rw");
+            wavFile.setLength(0);
+            wavFile.write(new byte[44]);
+            wavBytes = 0;
+        } catch (Exception e) {
+            wavFile = null;
+        }
+    }
+
+    private synchronized void appendWav(byte[] pcm) {
+        if (wavFile == null) return;
+        try {
+            wavFile.seek(44 + wavBytes);
+            wavFile.write(pcm);
+            wavBytes += pcm.length;
+        } catch (Exception ignored) {
+        }
+    }
+
+    /** Closes the WAV and returns its length in seconds (0 if nothing was recorded). */
+    public int finishRecording() {
+        if (wavFile == null) return 0;
+        try {
+            long dataLen = wavBytes;
+            wavFile.seek(0);
+            byte[] header = wavHeader((int) dataLen);
+            wavFile.write(header);
+            wavFile.close();
+        } catch (Exception ignored) {
+        }
+        wavFile = null;
+        int seconds = (int) Math.ceil(wavBytes / (double) (SAMPLE_RATE * 2));
+        if (seconds < 1) {
+            if (wav != null && wav.exists()) wav.delete();
+            wav = null;
+            return 0;
+        }
+        return seconds;
+    }
+
+    private static byte[] wavHeader(int dataLen) {
+        byte[] h = new byte[44];
+        int fileLen = dataLen + 36;
+        int byteRate = SAMPLE_RATE * 2;
+        h[0] = 'R'; h[1] = 'I'; h[2] = 'F'; h[3] = 'F';
+        putInt(h, 4, fileLen);
+        h[8] = 'W'; h[9] = 'A'; h[10] = 'V'; h[11] = 'E';
+        h[12] = 'f'; h[13] = 'm'; h[14] = 't'; h[15] = ' ';
+        putInt(h, 16, 16);
+        h[20] = 1; h[21] = 0;          // PCM
+        h[22] = 1; h[23] = 0;          // mono
+        putInt(h, 24, SAMPLE_RATE);
+        putInt(h, 28, byteRate);
+        h[32] = 2; h[33] = 0;          // block align
+        h[34] = 16; h[35] = 0;         // bits
+        h[36] = 'd'; h[37] = 'a'; h[38] = 't'; h[39] = 'a';
+        putInt(h, 40, dataLen);
+        return h;
+    }
+
+    private static void putInt(byte[] b, int off, int v) {
+        b[off] = (byte) (v & 0xff);
+        b[off + 1] = (byte) ((v >> 8) & 0xff);
+        b[off + 2] = (byte) ((v >> 16) & 0xff);
+        b[off + 3] = (byte) ((v >> 24) & 0xff);
+    }
+
     // ---------------- lifecycle ----------------
 
     public void close() {
         open = false;
+        pressing = false;
+        haveFloor = false;
         stopMic();
-        stopPlay();
+        playing = false;
         try {
             if (socket != null) socket.close();
         } catch (Exception ignored) {
