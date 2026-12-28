@@ -110,6 +110,7 @@ public class HomeActivity extends Activity implements SyncService.Listener {
     @Override
     protected void onResume() {
         super.onResume();
+        SyncService.foreground = true;
         SyncService.listener = this;
         refresh();
     }
@@ -117,6 +118,7 @@ public class HomeActivity extends Activity implements SyncService.Listener {
     @Override
     protected void onPause() {
         super.onPause();
+        SyncService.foreground = false;
         if (SyncService.listener == this) SyncService.listener = null;
     }
 
