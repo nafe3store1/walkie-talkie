@@ -354,6 +354,26 @@ public class CallActivity extends Activity implements SyncService.Listener, Live
 
     // ---------------- Live.Listener ----------------
 
+    private void reconnectLive() {
+        if (live != null) live.close();
+        final String room = roomId(prefs.phone(), peer);
+        live = new Live();
+        live.startRecording(new File(getFilesDir(), "audio"));
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final boolean ok = live.connect(room, prefs.phone(), CallActivity.this);
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        liveOk = ok;
+                        if (!ok) stateText.setText("الاتصال انقطع — بنحاول تاني…");
+                    }
+                });
+            }
+        }).start();
+    }
+
     @Override
     public void onState(final String state) {
         runOnUiThread(new Runnable() {
@@ -362,8 +382,17 @@ public class CallActivity extends Activity implements SyncService.Listener, Live
                 if ("connected".equals(state)) {
                     stateText.setText("الخط الحي شغال — اضغط واتكلم");
                 } else if ("failed".equals(state)) {
+                    boolean wasOk = liveOk;
                     liveOk = false;
-                    stateText.setText("البث الحي مش متاح — الصوت هيتسجل ويتبعت");
+                    stateText.setText("الاتصال انقطع — بنحاول تاني…");
+                    if (answered && wasOk) {
+                        handler.postDelayed(new Runnable() {
+                            @Override
+                            public void run() {
+                                if (answered && !liveOk) reconnectLive();
+                            }
+                        }, 1500);
+                    }
                 }
             }
         });
