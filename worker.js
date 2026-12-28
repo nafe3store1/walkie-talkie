@@ -56,6 +56,10 @@ export class Room {
 
   async fetch(req) {
     const url = new URL(req.url);
+    if (url.pathname.endsWith('/notify')) {
+      this.broadcast({ t: 'notify' });
+      return new Response('ok');
+    }
     if (url.pathname.endsWith('/close')) {
       for (const s of this.socks) { try { s.ws.close(1000, 'call ended'); } catch (e) {} }
       this.socks = [];
@@ -210,6 +214,10 @@ export default {
           'INSERT INTO messages (from_phone, from_name, to_phone, kind, body, audio_id, dur, created, acked) VALUES (?,?,?,?,?,?,?,?,0)'
         ).bind(u.phone, u.name, to, kind, String(b.text || ''), b.audioId || null, Number(b.dur || 0), created).run();
         const id = r.meta && r.meta.last_row_id;
+        try {
+          const stub = env.ROOM.get(env.ROOM.idFromName('u' + to));
+          await stub.fetch(new Request('https://room/notify'));
+        } catch (e) {}
         return j({ ok: true, id, created });
       }
 
@@ -219,7 +227,7 @@ export default {
         if (!u) return j({ error: 'unauthorized' }, 401);
         const since = Number(url.searchParams.get('since') || 0);
         const res = await env.DB.prepare(
-          'SELECT id, from_phone AS sender, from_name AS senderName, kind, body AS text, audio_id AS audioId, dur, created FROM messages WHERE to_phone = ? AND id > ? ORDER BY id ASC LIMIT 200'
+          'SELECT id, from_phone AS sender, from_name AS senderName, kind, body AS text, audio_id AS audioId, dur, created, (SELECT chunks FROM audio WHERE audio.id = messages.audio_id) AS audioChunks FROM messages WHERE to_phone = ? AND id > ? ORDER BY id ASC LIMIT 200'
         ).bind(u.phone, since).all();
         const list = res.results || [];
         const lastId = list.length ? list[list.length - 1].id : since;
