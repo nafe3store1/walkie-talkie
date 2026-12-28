@@ -72,12 +72,14 @@ public class CallActivity extends Activity implements SyncService.Listener, Live
     @Override
     protected void onResume() {
         super.onResume();
+        SyncService.foreground = true;
         SyncService.listener = this;
     }
 
     @Override
     protected void onPause() {
         super.onPause();
+        SyncService.foreground = false;
         if (SyncService.listener == this) SyncService.listener = null;
     }
 
@@ -326,6 +328,7 @@ public class CallActivity extends Activity implements SyncService.Listener, Live
             if (f != null && f.exists()) {
                 db.insertOutgoing(peer, "voice", "", f.getAbsolutePath(), dur);
                 SyncService.start(this);
+                SyncService.nudge();
             }
         }
     }
@@ -415,6 +418,7 @@ public class CallActivity extends Activity implements SyncService.Listener, Live
             if (dur > 0 && rec != null && rec.exists() && !incoming) {
                 db.insertOutgoing(peer, "voice", "", rec.getAbsolutePath(), dur);
                 SyncService.start(this);
+                SyncService.nudge();
             }
         }
         Player.stopAll();
