@@ -185,6 +185,10 @@ public class Api {
     public static boolean downloadAudio(String token, String audioId, File dest) throws Exception {
         JSONObject info = get("/audio-info/" + audioId, token);
         int chunks = info.optInt("chunks", 1);
+        return downloadAudioKnown(token, audioId, chunks, dest);
+    }
+
+    public static boolean downloadAudioKnown(String token, String audioId, int chunks, File dest) throws Exception {
         FileOutputStream fos = new FileOutputStream(dest);
         try {
             for (int i = 0; i < chunks; i++) {
