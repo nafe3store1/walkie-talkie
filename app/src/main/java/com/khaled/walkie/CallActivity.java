@@ -31,6 +31,7 @@ public class CallActivity extends Activity implements SyncService.Listener, Live
     private boolean clipRecording = false;
     private TextView stateText;
     private TextView timerText;
+    private TextView diagText;
     private TextView talkBtn;
     private TextView hint;
     private LinearLayout actionsRow;
@@ -52,6 +53,9 @@ public class CallActivity extends Activity implements SyncService.Listener, Live
         active = true;
         activePeer = peer == null ? "" : peer;
         build();
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO}, 20);
+        }
         if (incoming) {
             ringIncoming();
         } else {
@@ -137,6 +141,10 @@ public class CallActivity extends Activity implements SyncService.Listener, Live
         timerText = Ui.text(this, "00:00", 15, 0xFF9FC4BB, false);
         timerText.setPadding(0, Ui.dp(this, 6), 0, 0);
         root.addView(timerText);
+
+        diagText = Ui.text(this, "تشخيص: بيبدأ…", 11, 0xFF7FA79D, false);
+        diagText.setPadding(0, Ui.dp(this, 8), 0, 0);
+        root.addView(diagText);
 
         LinearLayout spacer = new LinearLayout(this);
         root.addView(spacer, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
@@ -286,18 +294,28 @@ public class CallActivity extends Activity implements SyncService.Listener, Live
         live = new Live();
         File dir = new File(getFilesDir(), "audio");
         live.startRecording(dir);
-        boolean ok = live.connect(room, prefs.phone(), this);
+        boolean ok = live.connect(room, canon(prefs.phone()), this);
         liveOk = ok;
         if (!ok) {
             stateText.setText("البث الحي مش متاح دلوقتي — الصوت هيتسجل ويتبعت");
         }
     }
 
+    /** Digits only, so 0100…, +20100… and 0020100… all land in the same room. */
+    private static String canon(String phone) {
+        if (phone == null) return "";
+        String d = phone.replaceAll("[^0-9]", "");
+        if (d.startsWith("00")) d = d.substring(2);
+        if (d.startsWith("20") && d.length() > 10) return d;
+        if (d.startsWith("0")) return "20" + d.substring(1);
+        return d;
+    }
+
     private static String roomId(String a, String b) {
-        String x = a == null ? "" : a;
-        String y = b == null ? "" : b;
+        String x = canon(a);
+        String y = canon(b);
         String s = x.compareTo(y) < 0 ? x + "|" + y : y + "|" + x;
-        return "call" + Math.abs(s.hashCode());
+        return "call" + s;
     }
 
     private void tick() {
@@ -307,12 +325,38 @@ public class CallActivity extends Activity implements SyncService.Listener, Live
                 if (!answered) return;
                 long s = (System.currentTimeMillis() - startedAt) / 1000;
                 timerText.setText(Ui.two((int) (s / 60)) + ":" + Ui.two((int) (s % 60)));
+                updateDiag();
                 handler.postDelayed(this, 1000);
             }
         }, 1000);
     }
 
     // ---------------- talking ----------------
+
+    private int lastSent = 0;
+    private int lastRecv = 0;
+    private int lastPlayed = 0;
+
+    private void updateDiag() {
+        if (diagText == null) return;
+        if (live == null) {
+            diagText.setText("تشخيص: مفيش اتصال حي (وضع التسجيل)");
+            return;
+        }
+        int sent = live.sentFrames;
+        int recv = live.recvFrames;
+        int played = live.playedFrames;
+        String mic = live.micOpen ? "المايك شغال" : "المايك مقفول";
+        diagText.setText("تشخيص: " + mic
+                + " · بتبعت " + (sent - lastSent) + "/ث"
+                + " · بتوصل " + (recv - lastRecv) + "/ث"
+                + " · بيتشغل " + (played - lastPlayed) + "/ث"
+                + " · كتم " + live.mutedDrops
+                + " · أخطاء " + live.trackErrors);
+        lastSent = sent;
+        lastRecv = recv;
+        lastPlayed = played;
+    }
 
     private void pressTalk() {
         if (liveOk && live != null) {
@@ -362,7 +406,7 @@ public class CallActivity extends Activity implements SyncService.Listener, Live
         new Thread(new Runnable() {
             @Override
             public void run() {
-                final boolean ok = live.connect(room, prefs.phone(), CallActivity.this);
+                final boolean ok = live.connect(room, canon(prefs.phone()), CallActivity.this);
                 runOnUiThread(new Runnable() {
                     @Override
                     public void run() {
@@ -381,6 +425,8 @@ public class CallActivity extends Activity implements SyncService.Listener, Live
             public void run() {
                 if ("connected".equals(state)) {
                     stateText.setText("الخط الحي شغال — اضغط واتكلم");
+                } else if ("mic-denied".equals(state)) {
+                    stateText.setText("لازم تسمح للتطبيق بالمايك من الإعدادات عشان تقدر تتكلم");
                 } else if ("failed".equals(state)) {
                     boolean wasOk = liveOk;
                     liveOk = false;
