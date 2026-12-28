@@ -27,6 +27,7 @@ public class Bell {
     private InputStream in;
     private OutputStream out;
     private volatile boolean open = false;
+    private volatile long lastSeen = 0;
     private volatile boolean running = false;
     private Thread thread;
     private Listener listener;
@@ -39,6 +40,7 @@ public class Bell {
         if (running) return;
         listener = l;
         running = true;
+        heartbeat();
         thread = new Thread(new Runnable() {
             @Override
             public void run() {
@@ -66,6 +68,50 @@ public class Bell {
         });
         thread.setDaemon(true);
         thread.start();
+    }
+
+    private void heartbeat() {
+        Thread t = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                while (running) {
+                    try {
+                        Thread.sleep(20000);
+                    } catch (InterruptedException e) {
+                        return;
+                    }
+                    if (!open) continue;
+                    sendText("{\"t\":\"ping\"}");
+                    if (lastSeen > 0 && System.currentTimeMillis() - lastSeen > 65000) {
+                        // silent dead socket (network changed): force a reconnect
+                        close();
+                    }
+                }
+            }
+        });
+        t.setDaemon(true);
+        t.start();
+    }
+
+    private synchronized void sendText(String s) {
+        try {
+            byte[] payload = s.getBytes("UTF-8");
+            out.write(0x81);
+            out.write(0x80 | payload.length);
+            byte[] mask = new byte[4];
+            new java.util.Random().nextBytes(mask);
+            out.write(mask);
+            for (int i = 0; i < payload.length; i++) out.write(payload[i] ^ mask[i % 4]);
+            out.flush();
+        } catch (Exception e) {
+            close();
+        }
+    }
+
+    /** Drop the socket so the reconnect loop opens a fresh one (after a network change). */
+    public void restart() {
+        lastSeen = 0;
+        close();
     }
 
     private boolean connect(String room, String who) {
@@ -101,6 +147,7 @@ public class Bell {
                 // headers
             }
             open = true;
+            lastSeen = System.currentTimeMillis();
             return true;
         } catch (Exception e) {
             close();
@@ -140,6 +187,7 @@ public class Bell {
                     if (n < 0) return;
                     off += n;
                 }
+                lastSeen = System.currentTimeMillis();
                 if (opcode == 0x8) return;
                 if (opcode == 0x1) {
                     String s = new String(payload, "UTF-8");
