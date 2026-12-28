@@ -43,6 +43,15 @@ export class Room {
     this.state = state;
     this.env = env;
     this.socks = [];
+    this.floor = null; // who holds the talk floor
+  }
+
+  broadcast(obj, except) {
+    const msg = JSON.stringify(obj);
+    for (const s of this.socks) {
+      if (s === except) continue;
+      try { s.ws.send(msg); } catch (e) {}
+    }
   }
 
   async fetch(req) {
@@ -50,10 +59,11 @@ export class Room {
     if (url.pathname.endsWith('/close')) {
       for (const s of this.socks) { try { s.ws.close(1000, 'call ended'); } catch (e) {} }
       this.socks = [];
+      this.floor = null;
       return new Response('closed');
     }
     if (req.headers.get('Upgrade') !== 'websocket') {
-      return new Response(JSON.stringify({ ok: true, peers: this.socks.length }), { headers: { 'Content-Type': 'application/json' } });
+      return new Response(JSON.stringify({ ok: true, peers: this.socks.length, floor: this.floor }), { headers: { 'Content-Type': 'application/json' } });
     }
     const pair = new WebSocketPair();
     const client = pair[0];
@@ -61,23 +71,49 @@ export class Room {
     server.accept();
     const me = { ws: server, who: url.searchParams.get('who') || '' };
     this.socks.push(me);
-    for (const s of this.socks) {
-      if (s !== me) {
-        try { s.ws.send(JSON.stringify({ t: 'peer-joined', who: me.who, peers: this.socks.length })); } catch (e) {}
-      }
-    }
-    try { server.send(JSON.stringify({ t: 'hello', peers: this.socks.length })); } catch (e) {}
+    this.broadcast({ t: 'peer-joined', who: me.who, peers: this.socks.length }, me);
+    try { server.send(JSON.stringify({ t: 'hello', peers: this.socks.length, floor: this.floor })); } catch (e) {}
+
     server.addEventListener('message', (ev) => {
+      const data = ev.data;
+      if (typeof data === 'string') {
+        let msg = null;
+        try { msg = JSON.parse(data); } catch (e) {}
+        if (msg && msg.t === 'floor') {
+          if (this.floor === null || this.floor === me.who) {
+            this.floor = me.who;
+            try { server.send(JSON.stringify({ t: 'granted', who: me.who })); } catch (e) {}
+            this.broadcast({ t: 'peer-talking', who: me.who }, me);
+          } else {
+            try { server.send(JSON.stringify({ t: 'busy', owner: this.floor })); } catch (e) {}
+          }
+          return;
+        }
+        if (msg && msg.t === 'release') {
+          if (this.floor === me.who) {
+            this.floor = null;
+            this.broadcast({ t: 'floor-free', who: me.who });
+          }
+          return;
+        }
+        this.broadcast({ t: 'control', who: me.who, data: data }, me);
+        return;
+      }
+      // binary audio: only the floor holder may transmit
+      if (this.floor !== null && this.floor !== me.who) return;
       for (const s of this.socks) {
         if (s === me) continue;
-        try { s.ws.send(ev.data); } catch (e) {}
+        try { s.ws.send(data); } catch (e) {}
       }
     });
+
     const drop = () => {
       this.socks = this.socks.filter((x) => x !== me);
-      for (const s of this.socks) {
-        try { s.ws.send(JSON.stringify({ t: 'peer-left', who: me.who, peers: this.socks.length })); } catch (e) {}
+      if (this.floor === me.who) {
+        this.floor = null;
+        this.broadcast({ t: 'floor-free', who: me.who });
       }
+      this.broadcast({ t: 'peer-left', who: me.who, peers: this.socks.length });
     };
     server.addEventListener('close', drop);
     server.addEventListener('error', drop);
