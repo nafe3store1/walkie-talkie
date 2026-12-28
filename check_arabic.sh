@@ -1,7 +1,7 @@
 #!/bin/bash
 # Fails if the built APK lost its Arabic text (e.g. compiler read sources as ASCII).
 set -e
-APK=${1:-/workspace/walkie/walkie-1.5.apk}
+APK=${1:-/workspace/walkie/walkie-1.7.apk}
 cd /workspace/walkie
 unzip -p "$APK" classes.dex > /tmp/check.dex
 python3 - "$APK" <<'PY'
