@@ -57,6 +57,23 @@ public class HomeActivity extends Activity implements SyncService.Listener {
             }
         });
         header.addView(update);
+
+        TextView share = Ui.pillButton(this, "مشاركة", 0x33FFFFFF, Ui.WHITE);
+        share.setTextSize(13);
+        share.setPadding(Ui.dp(this, 14), Ui.dp(this, 8), Ui.dp(this, 14), Ui.dp(this, 8));
+        LinearLayout.LayoutParams shlp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        shlp.rightMargin = Ui.dp(this, 8);
+        share.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                Intent send = new Intent(Intent.ACTION_SEND);
+                send.setType("text/plain");
+                send.putExtra(Intent.EXTRA_SUBJECT, "تطبيق ووكي توكي");
+                send.putExtra(Intent.EXTRA_TEXT, "تطبيق ووكي توكي — نزّله من هنا:\nhttps://github.com/nafe3store1/walkie-talkie/releases/latest");
+                startActivity(Intent.createChooser(send, "شارك التطبيق"));
+            }
+        });
+        header.addView(share, shlp);
         root.addView(header, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
         ScrollView scroll = new ScrollView(this);
