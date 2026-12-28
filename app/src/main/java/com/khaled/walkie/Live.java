@@ -37,6 +37,7 @@ public class Live {
 
     private static final String HOST = "walkie.systemsn3.workers.dev";
     private static final int SAMPLE_RATE = 16000;
+    private static final int REC_RATE = 8000;
     private static final int FRAME_BYTES = 640; // 20 ms, 16-bit mono
 
     private SSLSocket socket;
@@ -48,6 +49,12 @@ public class Live {
     private volatile boolean muted = true;
     private volatile boolean pressing = false;
     private volatile boolean haveFloor = false;
+    public volatile int sentFrames = 0;
+    public volatile int recvFrames = 0;
+    public volatile int playedFrames = 0;
+    public volatile int mutedDrops = 0;
+    public volatile int trackErrors = 0;
+    public volatile boolean micOpen = false;
 
     private String who = "";
     private Thread micThread;
@@ -129,6 +136,8 @@ public class Live {
     public void press() {
         if (!open) return;
         pressing = true;
+        // open the microphone right away so it is warm by the time the floor is granted
+        startMic();
         sendText("{\"t\":\"floor\",\"who\":\"" + who + "\"}");
     }
 
@@ -179,6 +188,7 @@ public class Live {
                     record = new AudioRecord(MediaRecorder.AudioSource.MIC, SAMPLE_RATE,
                             AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, bufSize);
                     record.startRecording();
+                    micOpen = true;
                     byte[] frame = new byte[FRAME_BYTES];
                     while (sending && open) {
                         int read = 0;
@@ -190,10 +200,11 @@ public class Live {
                         if (read == FRAME_BYTES) {
                             sendBinary(frame);
                             appendWav(frame);
+                            sentFrames++;
                         }
                     }
                 } catch (Exception e) {
-                    // cleanup below
+                    state("mic-denied");
                 } finally {
                     try {
                         if (record != null) {
@@ -203,6 +214,7 @@ public class Live {
                     } catch (Exception ignored) {
                     }
                     record = null;
+                    micOpen = false;
                     sending = false;
                 }
             }
@@ -279,13 +291,27 @@ public class Live {
                         byte[] payload = readFrame();
                         if (payload == null) break;
                         if (payload.length == 0) continue;
+                        recvFrames++;
                         if (payload.length > 1 && payload[0] == '{') {
                             handleControl(new String(payload, "UTF-8"));
                             continue;
                         }
                         if (!muted) {
-                            track.write(payload, 0, payload.length);
+                            if (recvFrames - playedFrames > 25) {
+                                try {
+                                    track.pause();
+                                    track.flush();
+                                    track.play();
+                                    playedFrames = recvFrames - 2;
+                                } catch (Exception ignored) {
+                                }
+                            }
+                            int wrote = track.write(payload, 0, payload.length);
+                            if (wrote <= 0) trackErrors++;
+                            else playedFrames++;
                             appendWav(payload);
+                        } else {
+                            mutedDrops++;
                         }
                     }
                 } catch (Exception e) {
@@ -322,6 +348,9 @@ public class Live {
                 startMic();
             } else if ("busy".equals(t)) {
                 haveFloor = false;
+                pressing = false;
+                stopMic();
+                muted = false; // not my turn: I should hear the other side
                 if (listener != null) listener.onBusy();
             } else if ("peer-talking".equals(t)) {
                 muted = false;
@@ -394,9 +423,18 @@ public class Live {
     private synchronized void appendWav(byte[] pcm) {
         if (wavFile == null) return;
         try {
+            // 16 kHz in, 8 kHz stored: average each pair of samples, halves the file
+            byte[] half = new byte[pcm.length / 2];
+            for (int i = 0, j = 0; i + 3 < pcm.length; i += 4, j += 2) {
+                int a = (short) ((pcm[i] & 0xff) | (pcm[i + 1] << 8));
+                int b = (short) ((pcm[i + 2] & 0xff) | (pcm[i + 3] << 8));
+                int m = (a + b) / 2;
+                half[j] = (byte) (m & 0xff);
+                half[j + 1] = (byte) ((m >> 8) & 0xff);
+            }
             wavFile.seek(44 + wavBytes);
-            wavFile.write(pcm);
-            wavBytes += pcm.length;
+            wavFile.write(half);
+            wavBytes += half.length;
         } catch (Exception ignored) {
         }
     }
@@ -413,7 +451,7 @@ public class Live {
         } catch (Exception ignored) {
         }
         wavFile = null;
-        int seconds = (int) Math.ceil(wavBytes / (double) (SAMPLE_RATE * 2));
+        int seconds = (int) Math.ceil(wavBytes / (double) (REC_RATE * 2));
         if (seconds < 1) {
             if (wav != null && wav.exists()) wav.delete();
             wav = null;
@@ -425,7 +463,7 @@ public class Live {
     private static byte[] wavHeader(int dataLen) {
         byte[] h = new byte[44];
         int fileLen = dataLen + 36;
-        int byteRate = SAMPLE_RATE * 2;
+        int byteRate = REC_RATE * 2;
         h[0] = 'R'; h[1] = 'I'; h[2] = 'F'; h[3] = 'F';
         putInt(h, 4, fileLen);
         h[8] = 'W'; h[9] = 'A'; h[10] = 'V'; h[11] = 'E';
@@ -433,7 +471,7 @@ public class Live {
         putInt(h, 16, 16);
         h[20] = 1; h[21] = 0;          // PCM
         h[22] = 1; h[23] = 0;          // mono
-        putInt(h, 24, SAMPLE_RATE);
+        putInt(h, 24, REC_RATE);
         putInt(h, 28, byteRate);
         h[32] = 2; h[33] = 0;          // block align
         h[34] = 16; h[35] = 0;         // bits
