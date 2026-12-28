@@ -32,13 +32,21 @@ public class SyncService extends Service {
     }
 
     public static Listener listener;
+    private static volatile boolean nudge = false;
+    public static volatile boolean foreground = false;
+
+    /** Call right after queueing a message so the loop stops waiting. */
+    public static void nudge() {
+        nudge = true;
+    }
     public static SyncService instance;
-    public static boolean foreground = false;
 
     private volatile boolean running = false;
     private Thread worker;
     private Prefs prefs;
     private Db db;
+    private Bell bell;
+    private volatile boolean bellUp = false;
 
     @Override
     public void onCreate() {
@@ -49,6 +57,7 @@ public class SyncService extends Service {
         createChannels();
         startForeground(NOTIF_SERVICE, serviceNotification());
         running = true;
+        startBell();
         worker = new Thread(new Runnable() {
             @Override
             public void run() {
@@ -168,6 +177,25 @@ public class SyncService extends Service {
 
     // ---------------- main loop ----------------
 
+    /** Doorbell socket: the server pings us the moment a message arrives. */
+    private void startBell() {
+        if (prefs == null || !prefs.registered()) return;
+        if (bell != null) return;
+        bell = new Bell();
+        bell.start("u" + prefs.phone(), prefs.phone(), new Bell.Listener() {
+            @Override
+            public void onRing() {
+                nudge();
+            }
+
+            @Override
+            public void onState(boolean connected) {
+                bellUp = connected;
+                if (connected) nudge();
+            }
+        });
+    }
+
     private void loop() {
         PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
         PowerManager.WakeLock lock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "walkie:sync");
@@ -179,6 +207,7 @@ public class SyncService extends Service {
                     sleep(5000);
                     continue;
                 }
+                startBell();
                 lock.acquire(30000);
                 did = drainOutbox();
                 did = checkAcked() || did;
@@ -188,14 +217,22 @@ public class SyncService extends Service {
             } finally {
                 if (lock.isHeld()) lock.release();
             }
-            sleep(did ? 700 : 2500);
+            sleep(did ? 250 : (bellUp ? 5000 : (foreground ? 900 : 2500)));
         }
     }
 
+    /** Sleeps in small steps so a nudge or a foreground switch is felt at once. */
     private void sleep(long ms) {
-        try {
-            Thread.sleep(ms);
-        } catch (InterruptedException ignored) {
+        long waited = 0;
+        nudge = false;
+        while (waited < ms && running) {
+            if (nudge) return;
+            try {
+                Thread.sleep(100);
+            } catch (InterruptedException ignored) {
+                return;
+            }
+            waited += 100;
         }
     }
 
@@ -272,12 +309,14 @@ public class SyncService extends Service {
                 long created = o.optLong("created", System.currentTimeMillis());
 
                 String localAudio = "";
+                int audioChunks = o.optInt("audioChunks", 0);
                 if (audioId != null && !audioId.isEmpty() && !"null".equals(audioId)) {
                     File dir = new File(getFilesDir(), "audio");
                     if (!dir.exists()) dir.mkdirs();
                     File dest = new File(dir, "in-" + id + ".m4a");
                     try {
-                        Api.downloadAudio(prefs.token(), audioId, dest);
+                        if (audioChunks > 0) Api.downloadAudioKnown(prefs.token(), audioId, audioChunks, dest);
+                        else Api.downloadAudio(prefs.token(), audioId, dest);
                         localAudio = dest.getAbsolutePath();
                     } catch (Exception e) {
                         localAudio = "";
