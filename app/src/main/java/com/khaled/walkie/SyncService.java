@@ -58,6 +58,7 @@ public class SyncService extends Service {
         startForeground(NOTIF_SERVICE, serviceNotification());
         running = true;
         startBell();
+        watchNetwork();
         worker = new Thread(new Runnable() {
             @Override
             public void run() {
@@ -176,6 +177,28 @@ public class SyncService extends Service {
     }
 
     // ---------------- main loop ----------------
+
+    /** Wi-Fi <-> mobile data changes kill the sockets; reopen and catch up at once. */
+    private void watchNetwork() {
+        try {
+            android.net.ConnectivityManager cm = (android.net.ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm == null) return;
+            cm.registerDefaultNetworkCallback(new android.net.ConnectivityManager.NetworkCallback() {
+                @Override
+                public void onAvailable(android.net.Network network) {
+                    if (bell != null) bell.restart();
+                    nudge();
+                }
+
+                @Override
+                public void onLost(android.net.Network network) {
+                    if (bell != null) bell.restart();
+                    nudge();
+                }
+            });
+        } catch (Exception ignored) {
+        }
+    }
 
     /** Doorbell socket: the server pings us the moment a message arrives. */
     private void startBell() {
