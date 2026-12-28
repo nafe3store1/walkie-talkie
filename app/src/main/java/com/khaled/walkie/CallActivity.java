@@ -84,6 +84,25 @@ public class CallActivity extends Activity implements SyncService.Listener, Live
     }
 
     @Override
+    public void onBackPressed() {
+        if (!answered) {
+            hangup("rejected");
+            return;
+        }
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("تقفل المكالمة؟")
+                .setMessage("لو قفلت، المكالمة هتتسجل وتتحفظ في المحادثة.")
+                .setPositiveButton("أيوة اقفل", new android.content.DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(android.content.DialogInterface dialog, int which) {
+                        hangup("ended");
+                    }
+                })
+                .setNegativeButton("لا", null)
+                .show();
+    }
+
+    @Override
     public void onDataChanged(String p) {
     }
 
