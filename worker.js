@@ -93,6 +93,10 @@ export class Room {
           }
           return;
         }
+        if (msg && msg.t === 'ping') {
+          try { server.send(JSON.stringify({ t: 'pong' })); } catch (e) {}
+          return;
+        }
         if (msg && msg.t === 'release') {
           if (this.floor === me.who) {
             this.floor = null;
