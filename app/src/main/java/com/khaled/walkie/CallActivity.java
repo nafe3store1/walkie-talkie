@@ -311,9 +311,9 @@ public class CallActivity extends Activity implements SyncService.Listener, Live
         int played = live.playedFrames;
         String mic = live.micOpen ? "المايك شغال" : "المايك مقفول";
         diag = "تشخيص: " + mic
-                + " · بتبعت " + (sent - lastSent) + "/ث"
-                + " · بتوصل " + (recv - lastRecv) + "/ث"
-                + " · بيتشغل " + (played - lastPlayed) + "/ث"
+                + " · مرسل " + (sent - lastSent)
+                + " · مستلم " + (recv - lastRecv)
+                + " · مشغّل " + (played - lastPlayed)
                 + " · كتم " + live.mutedDrops
                 + " · أخطاء " + live.trackErrors;
         lastSent = sent;
