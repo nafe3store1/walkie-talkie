@@ -27,22 +27,32 @@ public class Db extends SQLiteOpenHelper {
         public int dur;       // seconds
         public long created;
         public int state;
+        public int done;        // requests: 1 once the person who received it marks it done
+        public long doneAt;
+        public String doneBy;
     }
 
     public Db(Context c) {
-        super(c, "walkie.db", null, 1);
+        super(c, "walkie.db", null, 2);
     }
 
     @Override
     public void onCreate(SQLiteDatabase d) {
         d.execSQL("CREATE TABLE contacts(phone TEXT PRIMARY KEY, name TEXT, created INTEGER)");
         d.execSQL("CREATE TABLE msgs(id INTEGER PRIMARY KEY AUTOINCREMENT, server_id INTEGER, peer TEXT,"
-                + " dir INTEGER, kind TEXT, body TEXT, audio TEXT, dur INTEGER, created INTEGER, state INTEGER)");
+                + " dir INTEGER, kind TEXT, body TEXT, audio TEXT, dur INTEGER, created INTEGER, state INTEGER,"
+                + " done INTEGER DEFAULT 0, done_at INTEGER DEFAULT 0, done_by TEXT)");
         d.execSQL("CREATE INDEX IF NOT EXISTS idx_msgs_peer ON msgs(peer, id)");
     }
 
     @Override
     public void onUpgrade(SQLiteDatabase d, int a, int b) {
+        // additive only: existing messages are never touched or dropped
+        if (a < 2) {
+            d.execSQL("ALTER TABLE msgs ADD COLUMN done INTEGER DEFAULT 0");
+            d.execSQL("ALTER TABLE msgs ADD COLUMN done_at INTEGER DEFAULT 0");
+            d.execSQL("ALTER TABLE msgs ADD COLUMN done_by TEXT");
+        }
     }
 
     // ---------------- contacts ----------------
@@ -87,7 +97,8 @@ public class Db extends SQLiteOpenHelper {
         return getWritableDatabase().insert("msgs", null, v);
     }
 
-    public long insertIncoming(long serverId, String peer, String kind, String body, String audio, int dur, long created) {
+    public long insertIncoming(long serverId, String peer, String kind, String body, String audio, int dur,
+                              long created, int done, long doneAt, String doneBy) {
         if (exists(serverId)) return -1;
         ContentValues v = new ContentValues();
         v.put("server_id", serverId);
@@ -99,6 +110,9 @@ public class Db extends SQLiteOpenHelper {
         v.put("dur", dur);
         v.put("created", created);
         v.put("state", STATE_RECEIVED);
+        v.put("done", done);
+        v.put("done_at", doneAt);
+        v.put("done_by", doneBy);
         return getWritableDatabase().insert("msgs", null, v);
     }
 
@@ -152,7 +166,7 @@ public class Db extends SQLiteOpenHelper {
 
     public List<Msg> thread(String peer) {
         List<Msg> out = new ArrayList<>();
-        Cursor c = getReadableDatabase().rawQuery("SELECT id, server_id, peer, dir, kind, body, audio, dur, created, state FROM msgs WHERE peer = ? ORDER BY id ASC LIMIT 500", new String[]{peer});
+        Cursor c = getReadableDatabase().rawQuery("SELECT id, server_id, peer, dir, kind, body, audio, dur, created, state, done, done_at, done_by FROM msgs WHERE peer = ? ORDER BY id ASC LIMIT 500", new String[]{peer});
         while (c.moveToNext()) {
             Msg m = new Msg();
             m.id = c.getLong(0);
@@ -165,6 +179,9 @@ public class Db extends SQLiteOpenHelper {
             m.dur = c.getInt(7);
             m.created = c.getLong(8);
             m.state = c.getInt(9);
+            m.done = c.getInt(10);
+            m.doneAt = c.getLong(11);
+            m.doneBy = c.getString(12);
             out.add(m);
         }
         c.close();
@@ -172,7 +189,7 @@ public class Db extends SQLiteOpenHelper {
     }
 
     public Msg lastMessage(String peer) {
-        Cursor c = getReadableDatabase().rawQuery("SELECT id, server_id, peer, dir, kind, body, audio, dur, created, state FROM msgs WHERE peer = ? ORDER BY id DESC LIMIT 1", new String[]{peer});
+        Cursor c = getReadableDatabase().rawQuery("SELECT id, server_id, peer, dir, kind, body, audio, dur, created, state, done, done_at, done_by FROM msgs WHERE peer = ? ORDER BY id DESC LIMIT 1", new String[]{peer});
         Msg m = null;
         if (c.moveToFirst()) {
             m = new Msg();
@@ -186,8 +203,66 @@ public class Db extends SQLiteOpenHelper {
             m.dur = c.getInt(7);
             m.created = c.getLong(8);
             m.state = c.getInt(9);
+            m.done = c.getInt(10);
+            m.doneAt = c.getLong(11);
+            m.doneBy = c.getString(12);
         }
         c.close();
         return m;
+    }
+
+    // ---------------- requests ----------------
+
+    /** Every request in every conversation, newest first. done = 1 for the finished list. */
+    public List<Msg> requests(int doneFlag) {
+        List<Msg> out = new ArrayList<>();
+        Cursor c = getReadableDatabase().rawQuery(
+                "SELECT id, server_id, peer, dir, kind, body, audio, dur, created, state, done, done_at, done_by"
+                        + " FROM msgs WHERE kind = 'request' AND IFNULL(done,0) = ? ORDER BY id DESC LIMIT 500",
+                new String[]{String.valueOf(doneFlag)});
+        while (c.moveToNext()) {
+            Msg m = new Msg();
+            m.id = c.getLong(0);
+            m.serverId = c.getLong(1);
+            m.peer = c.getString(2);
+            m.dir = c.getInt(3);
+            m.kind = c.getString(4);
+            m.body = c.getString(5);
+            m.audio = c.getString(6);
+            m.dur = c.getInt(7);
+            m.created = c.getLong(8);
+            m.state = c.getInt(9);
+            m.done = c.getInt(10);
+            m.doneAt = c.getLong(11);
+            m.doneBy = c.getString(12);
+            out.add(m);
+        }
+        c.close();
+        return out;
+    }
+
+    public int openRequestCount() {
+        Cursor c = getReadableDatabase().rawQuery(
+                "SELECT COUNT(*) FROM msgs WHERE kind = 'request' AND IFNULL(done,0) = 0", null);
+        int n = c.moveToFirst() ? c.getInt(0) : 0;
+        c.close();
+        return n;
+    }
+
+    /** Applies a done state that came from the server, so both phones agree. */
+    public void applyDone(long serverId, int done, long doneAt, String doneBy) {
+        ContentValues v = new ContentValues();
+        v.put("done", done);
+        v.put("done_at", doneAt);
+        v.put("done_by", doneBy);
+        getWritableDatabase().update("msgs", v, "server_id = ?", new String[]{String.valueOf(serverId)});
+    }
+
+    public void setDoneLocal(long id, int done, long doneAt, String doneBy) {
+        ContentValues v = new ContentValues();
+        v.put("done", done);
+        v.put("done_at", doneAt);
+        v.put("done_by", doneBy);
+        getWritableDatabase().update("msgs", v, "id = ?", new String[]{String.valueOf(id)});
     }
 }
