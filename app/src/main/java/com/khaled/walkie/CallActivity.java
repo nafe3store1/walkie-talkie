@@ -1,19 +1,22 @@
 package com.khaled.walkie;
 
 import android.app.Activity;
-import android.graphics.Typeface;
 import android.os.Bundle;
 import android.os.Handler;
-import android.view.Gravity;
-import android.view.MotionEvent;
 import android.view.View;
-import android.widget.LinearLayout;
-import android.widget.TextView;
 import android.widget.Toast;
 
-import java.io.File;
+import org.json.JSONObject;
 
-public class CallActivity extends Activity implements SyncService.Listener, Live.Listener {
+import java.io.File;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+/** A live call: ring, accept, hold to talk, recorded into the conversation. */
+public class CallActivity extends Activity implements SyncService.Listener, Live.Listener,
+        Renderer.Data, Renderer.Act {
 
     public static boolean active = false;
     public static String activePeer = "";
@@ -29,15 +32,20 @@ public class CallActivity extends Activity implements SyncService.Listener, Live
     private boolean liveOk = false;
     private Recorder recorder;      // fallback when live is unavailable
     private boolean clipRecording = false;
-    private TextView stateText;
-    private TextView timerText;
-    private TextView diagText;
-    private TextView talkBtn;
-    private TextView hint;
-    private LinearLayout actionsRow;
-    private TextView endBtn;
+    private Renderer.Screen screen;
     private long startedAt = 0;
     private final Handler handler = new Handler();
+
+    // every piece of on-screen state lives here; the bundle decides where it shows
+    private String state = "";
+    private String timer = "00:00";
+    private String diag = "تشخيص: بيبدأ…";
+    private String talkLabel = "اضغط واتكلم";
+    private String talkStyle = "accent";
+    private String showTalk = "0";
+    private String showEnd = "0";
+    private String showActions = "0";
+    private String showTimer = "1";
 
     @Override
     protected void onCreate(Bundle b) {
@@ -52,6 +60,8 @@ public class CallActivity extends Activity implements SyncService.Listener, Live
         if (name == null) name = peer;
         active = true;
         activePeer = peer == null ? "" : peer;
+        state = incoming ? "بيتصل بيك" : "جاري الاتصال…";
+        showActions = incoming ? "1" : "0";
         build();
         if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO}, 20);
@@ -117,115 +127,64 @@ public class CallActivity extends Activity implements SyncService.Listener, Live
     // ---------------- ui ----------------
 
     private void build() {
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setGravity(Gravity.CENTER_HORIZONTAL);
-        root.setBackgroundColor(Ui.HEADER_DARK);
-        root.setPadding(Ui.dp(this, 20), Ui.dp(this, 56), Ui.dp(this, 20), Ui.dp(this, 28));
+        JSONObject spec = UiBundle.spec(this);
+        JSONObject screens = spec == null ? null : spec.optJSONObject("screens");
+        JSONObject call = screens == null ? null : screens.optJSONObject("call");
+        if (call == null) {
+            Toast.makeText(this, "ملف الواجهة مش موجود", Toast.LENGTH_LONG).show();
+            finish();
+            return;
+        }
+        screen = Renderer.build(this, call, spec.optJSONObject("theme"), this, this);
+        setContentView(screen.root);
+    }
 
-        TextView avatar = Ui.text(this, name.length() > 0 ? name.substring(0, 1) : "?", 40, Ui.HEADER, true);
-        avatar.setGravity(Gravity.CENTER);
-        avatar.setBackground(Ui.round(Ui.WHITE, this, 48));
-        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(Ui.dp(this, 96), Ui.dp(this, 96));
-        alp.bottomMargin = Ui.dp(this, 16);
-        root.addView(avatar, alp);
+    private void paint() {
+        if (screen != null) screen.update();
+    }
 
-        root.addView(Ui.text(this, name, 24, Ui.WHITE, true));
-        TextView p = Ui.text(this, peer, 14, 0xFFBFD9D2, false);
-        p.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 12));
-        root.addView(p);
+    @Override
+    public Map<String, String> vars() {
+        Map<String, String> v = new HashMap<String, String>();
+        v.put("name", name == null ? "" : name);
+        v.put("peer", peer == null ? "" : peer);
+        v.put("initial", name != null && name.length() > 0 ? name.substring(0, 1) : "?");
+        v.put("state", state);
+        v.put("timer", timer);
+        v.put("diag", diag);
+        v.put("talkLabel", talkLabel);
+        v.put("talkStyle", talkStyle);
+        v.put("showTalk", showTalk);
+        v.put("showEnd", showEnd);
+        v.put("showActions", showActions);
+        v.put("showTimer", showTimer);
+        v.put("hint", "اضغط واتكلم — وسيب لما تخلص. طول ما أنت ضاغط مش هتسمع الطرف التاني.");
+        return v;
+    }
 
-        stateText = Ui.text(this, incoming ? "بيتصل بيك" : "جاري الاتصال…", 16, 0xFFCFE8E0, false);
-        root.addView(stateText);
+    @Override
+    public List<Map<String, String>> rows(String source) {
+        return new ArrayList<Map<String, String>>();
+    }
 
-        timerText = Ui.text(this, "00:00", 15, 0xFF9FC4BB, false);
-        timerText.setPadding(0, Ui.dp(this, 6), 0, 0);
-        root.addView(timerText);
+    @Override
+    public List<Map<String, String>> chips(String source) {
+        return new ArrayList<Map<String, String>>();
+    }
 
-        diagText = Ui.text(this, "تشخيص: بيبدأ…", 11, 0xFF7FA79D, false);
-        diagText.setPadding(0, Ui.dp(this, 8), 0, 0);
-        root.addView(diagText);
-
-        LinearLayout spacer = new LinearLayout(this);
-        root.addView(spacer, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
-
-        talkBtn = new TextView(this);
-        talkBtn.setText("اضغط واتكلم");
-        talkBtn.setTextSize(19);
-        talkBtn.setTextColor(Ui.WHITE);
-        talkBtn.setTypeface(Ui.tfb(this));
-        talkBtn.setGravity(Gravity.CENTER);
-        talkBtn.setBackground(Ui.round(Ui.ACCENT, CallActivity.this, 70));
-        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(Ui.dp(this, 210), Ui.dp(this, 150));
-        tlp.bottomMargin = Ui.dp(this, 14);
-        root.addView(talkBtn, tlp);
-
-        hint = Ui.text(this, "اضغط واتكلم — وسيب لما تخلص. طول ما أنت ضاغط مش هتسمع الطرف التاني.", 12, 0xFF9FC4BB, false);
-        hint.setGravity(Gravity.CENTER);
-        hint.setPadding(0, 0, 0, Ui.dp(this, 22));
-        root.addView(hint);
-
-        TextView end = Ui.pillButton(this, "إنهاء المكالمة", Ui.RED, Ui.WHITE);
-        end.setTextSize(16);
-        end.setPadding(Ui.dp(this, 34), Ui.dp(this, 14), Ui.dp(this, 34), Ui.dp(this, 14));
-        end.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                hangup("ended");
-            }
-        });
-        root.addView(end, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-
-        // incoming call: accept / reject, shown until answered
-        actionsRow = new LinearLayout(this);
-        actionsRow.setOrientation(LinearLayout.HORIZONTAL);
-        actionsRow.setGravity(Gravity.CENTER);
-        actionsRow.setPadding(0, Ui.dp(this, 18), 0, 0);
-
-        TextView accept = Ui.pillButton(this, "قبول", Ui.ACCENT, Ui.WHITE);
-        accept.setTextSize(17);
-        accept.setPadding(Ui.dp(this, 44), Ui.dp(this, 16), Ui.dp(this, 44), Ui.dp(this, 16));
-        accept.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                answer();
-            }
-        });
-
-        TextView reject = Ui.pillButton(this, "رفض", Ui.RED, Ui.WHITE);
-        reject.setTextSize(17);
-        reject.setPadding(Ui.dp(this, 44), Ui.dp(this, 16), Ui.dp(this, 44), Ui.dp(this, 16));
-        reject.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                hangup("rejected");
-            }
-        });
-
-        LinearLayout.LayoutParams alp2 = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        alp2.rightMargin = Ui.dp(this, 14);
-        actionsRow.addView(accept, alp2);
-        actionsRow.addView(reject);
-        root.addView(actionsRow, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-
-        talkBtn.setVisibility(View.GONE);
-        end.setVisibility(View.GONE);
-        this.endBtn = end;
-
-        setContentView(root);
-
-        talkBtn.setOnTouchListener(new View.OnTouchListener() {
-            @Override
-            public boolean onTouch(View v, MotionEvent event) {
-                if (!answered) return true;
-                if (event.getAction() == MotionEvent.ACTION_DOWN) {
-                    pressTalk();
-                } else if (event.getAction() == MotionEvent.ACTION_UP || event.getAction() == MotionEvent.ACTION_CANCEL) {
-                    releaseTalk();
-                }
-                return true;
-            }
-        });
+    @Override
+    public void run(String action, Map<String, String> ctx) {
+        if ("acceptCall".equals(action)) {
+            answer();
+        } else if ("rejectCall".equals(action)) {
+            hangup("rejected");
+        } else if ("hangup".equals(action)) {
+            hangup("ended");
+        } else if ("talkDown".equals(action)) {
+            if (answered) pressTalk();
+        } else if ("talkUp".equals(action)) {
+            if (answered) releaseTalk();
+        }
     }
 
     private void ringIncoming() {
@@ -243,11 +202,12 @@ public class CallActivity extends Activity implements SyncService.Listener, Live
 
     private void answer() {
         answered = true;
-        if (actionsRow != null) actionsRow.setVisibility(View.GONE);
-        if (talkBtn != null) talkBtn.setVisibility(View.VISIBLE);
-        if (endBtn != null) endBtn.setVisibility(View.VISIBLE);
+        showActions = "0";
+        showTalk = "1";
+        showEnd = "1";
         startedAt = System.currentTimeMillis();
-        stateText.setText("بنتصل بالخط الحي…");
+        state = "بنتصل بالخط الحي…";
+        paint();
         if (callId != null) {
             new Thread(new Runnable() {
                 @Override
@@ -264,7 +224,8 @@ public class CallActivity extends Activity implements SyncService.Listener, Live
     }
 
     private void startOutgoing() {
-        stateText.setText("جاري الاتصال…");
+        state = "جاري الاتصال…";
+        paint();
         new Thread(new Runnable() {
             @Override
             public void run() {
@@ -278,9 +239,10 @@ public class CallActivity extends Activity implements SyncService.Listener, Live
                     public void run() {
                         answered = true;
                         startedAt = System.currentTimeMillis();
-                        if (talkBtn != null) talkBtn.setVisibility(View.VISIBLE);
-                        if (endBtn != null) endBtn.setVisibility(View.VISIBLE);
-                        stateText.setText("بنتصل بالخط الحي…");
+                        showTalk = "1";
+                        showEnd = "1";
+                        state = "بنتصل بالخط الحي…";
+                        paint();
                         startLive();
                         tick();
                     }
@@ -297,7 +259,8 @@ public class CallActivity extends Activity implements SyncService.Listener, Live
         boolean ok = live.connect(room, canon(prefs.phone()), this);
         liveOk = ok;
         if (!ok) {
-            stateText.setText("البث الحي مش متاح دلوقتي — الصوت هيتسجل ويتبعت");
+            state = "البث الحي مش متاح دلوقتي — الصوت هيتسجل ويتبعت";
+            paint();
         }
     }
 
@@ -324,8 +287,9 @@ public class CallActivity extends Activity implements SyncService.Listener, Live
             public void run() {
                 if (!answered) return;
                 long s = (System.currentTimeMillis() - startedAt) / 1000;
-                timerText.setText(Ui.two((int) (s / 60)) + ":" + Ui.two((int) (s % 60)));
+                timer = Ui.two((int) (s / 60)) + ":" + Ui.two((int) (s % 60));
                 updateDiag();
+                paint();
                 handler.postDelayed(this, 1000);
             }
         }, 1000);
@@ -338,21 +302,20 @@ public class CallActivity extends Activity implements SyncService.Listener, Live
     private int lastPlayed = 0;
 
     private void updateDiag() {
-        if (diagText == null) return;
         if (live == null) {
-            diagText.setText("تشخيص: مفيش اتصال حي (وضع التسجيل)");
+            diag = "تشخيص: مفيش اتصال حي (وضع التسجيل)";
             return;
         }
         int sent = live.sentFrames;
         int recv = live.recvFrames;
         int played = live.playedFrames;
         String mic = live.micOpen ? "المايك شغال" : "المايك مقفول";
-        diagText.setText("تشخيص: " + mic
+        diag = "تشخيص: " + mic
                 + " · بتبعت " + (sent - lastSent) + "/ث"
                 + " · بتوصل " + (recv - lastRecv) + "/ث"
                 + " · بيتشغل " + (played - lastPlayed) + "/ث"
                 + " · كتم " + live.mutedDrops
-                + " · أخطاء " + live.trackErrors);
+                + " · أخطاء " + live.trackErrors;
         lastSent = sent;
         lastRecv = recv;
         lastPlayed = played;
@@ -360,16 +323,18 @@ public class CallActivity extends Activity implements SyncService.Listener, Live
 
     private void pressTalk() {
         if (liveOk && live != null) {
-            talkBtn.setText("بتتكلم… سيب الزرار");
-            talkBtn.setBackground(Ui.round(Ui.RED, CallActivity.this, 70));
-            stateText.setText("بيتكلم دلوقتي");
+            talkLabel = "بتتكلم… سيب الزرار";
+            talkStyle = "red";
+            state = "بيتكلم دلوقتي";
+            paint();
             live.press();
         } else {
             recorder = new Recorder();
             if (recorder.start(this)) {
                 clipRecording = true;
-                talkBtn.setText("بتتكلم… سيب للإرسال");
-                talkBtn.setBackground(Ui.round(Ui.RED, CallActivity.this, 70));
+                talkLabel = "بتتكلم… سيب للإرسال";
+                talkStyle = "red";
+                paint();
             } else {
                 Toast.makeText(this, "مش قادرين نفتح المايك", Toast.LENGTH_SHORT).show();
             }
@@ -379,15 +344,17 @@ public class CallActivity extends Activity implements SyncService.Listener, Live
     private void releaseTalk() {
         if (liveOk && live != null) {
             live.release();
-            talkBtn.setText("اضغط واتكلم");
-            talkBtn.setBackground(Ui.round(Ui.ACCENT, CallActivity.this, 70));
-            stateText.setText("مستعد — اضغط واتكلم");
+            talkLabel = "اضغط واتكلم";
+            talkStyle = "accent";
+            state = "مستعد — اضغط واتكلم";
+            paint();
         } else if (clipRecording) {
             clipRecording = false;
             int dur = recorder.stop();
             File f = recorder.file();
-            talkBtn.setText("اضغط واتكلم");
-            talkBtn.setBackground(Ui.round(Ui.ACCENT, CallActivity.this, 70));
+            talkLabel = "اضغط واتكلم";
+            talkStyle = "accent";
+            paint();
             if (f != null && f.exists()) {
                 db.insertOutgoing(peer, "voice", "", f.getAbsolutePath(), dur);
                 SyncService.start(this);
@@ -411,7 +378,10 @@ public class CallActivity extends Activity implements SyncService.Listener, Live
                     @Override
                     public void run() {
                         liveOk = ok;
-                        if (!ok) stateText.setText("الاتصال انقطع — بنحاول تاني…");
+                        if (!ok) {
+                            state = "الاتصال انقطع — بنحاول تاني…";
+                            paint();
+                        }
                     }
                 });
             }
@@ -419,18 +389,21 @@ public class CallActivity extends Activity implements SyncService.Listener, Live
     }
 
     @Override
-    public void onState(final String state) {
+    public void onState(final String st) {
         runOnUiThread(new Runnable() {
             @Override
             public void run() {
-                if ("connected".equals(state)) {
-                    stateText.setText("الخط الحي شغال — اضغط واتكلم");
-                } else if ("mic-denied".equals(state)) {
-                    stateText.setText("لازم تسمح للتطبيق بالمايك من الإعدادات عشان تقدر تتكلم");
-                } else if ("failed".equals(state)) {
+                if ("connected".equals(st)) {
+                    state = "الخط الحي شغال — اضغط واتكلم";
+                    paint();
+                } else if ("mic-denied".equals(st)) {
+                    state = "لازم تسمح للتطبيق بالمايك من الإعدادات عشان تقدر تتكلم";
+                    paint();
+                } else if ("failed".equals(st)) {
                     boolean wasOk = liveOk;
                     liveOk = false;
-                    stateText.setText("الاتصال انقطع — بنحاول تاني…");
+                    state = "الاتصال انقطع — بنحاول تاني…";
+                    paint();
                     if (answered && wasOk) {
                         handler.postDelayed(new Runnable() {
                             @Override
@@ -450,8 +423,9 @@ public class CallActivity extends Activity implements SyncService.Listener, Live
             @Override
             public void run() {
                 if (!granted) {
-                    talkBtn.setText("اضغط واتكلم");
-                    talkBtn.setBackground(Ui.round(Ui.ACCENT, CallActivity.this, 70));
+                    talkLabel = "اضغط واتكلم";
+                    talkStyle = "accent";
+                    paint();
                 }
             }
         });
@@ -462,14 +436,16 @@ public class CallActivity extends Activity implements SyncService.Listener, Live
         runOnUiThread(new Runnable() {
             @Override
             public void run() {
-                talkBtn.setText("شيل إيدك من على الزر");
-                talkBtn.setBackground(Ui.round(Ui.RED, CallActivity.this, 70));
-                stateText.setText("حد تاني بيتكلم — شيل إيدك من على الزر");
+                talkLabel = "شيل إيدك من على الزر";
+                talkStyle = "red";
+                state = "حد تاني بيتكلم — شيل إيدك من على الزر";
+                paint();
                 handler.postDelayed(new Runnable() {
                     @Override
                     public void run() {
-                        talkBtn.setText("اضغط واتكلم");
-                        talkBtn.setBackground(Ui.round(Ui.ACCENT, CallActivity.this, 70));
+                        talkLabel = "اضغط واتكلم";
+                        talkStyle = "accent";
+                        paint();
                     }
                 }, 1500);
             }
@@ -482,23 +458,24 @@ public class CallActivity extends Activity implements SyncService.Listener, Live
             @Override
             public void run() {
                 if (talking) {
-                    stateText.setText(name + " بيتكلم…");
+                    state = name + " بيتكلم…";
                 } else if (!liveOk) {
-                    stateText.setText("البث الحي مش متاح");
+                    state = "البث الحي مش متاح";
                 } else {
-                    stateText.setText("مستعد — اضغط واتكلم");
+                    state = "مستعد — اضغط واتكلم";
                 }
+                paint();
             }
         });
     }
 
-    private void hangup(final String state) {
+    private void hangup(final String why) {
         if (callId != null) {
             new Thread(new Runnable() {
                 @Override
                 public void run() {
                     try {
-                        Api.callAnswer(prefs.token(), callId, state);
+                        Api.callAnswer(prefs.token(), callId, why);
                     } catch (Exception ignored) {
                     }
                 }
