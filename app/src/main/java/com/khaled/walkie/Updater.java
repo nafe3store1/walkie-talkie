@@ -19,8 +19,8 @@ import java.net.URL;
 public class Updater {
 
     public static final String REPO = "nafe3store1/walkie-talkie";
-    public static final int VERSION_CODE = 16;
-    public static final String VERSION_NAME = "3.0";
+    public static final int VERSION_CODE = 18;
+    public static final String VERSION_NAME = "3.2";
 
     public interface Callback {
         /** newer == false means this build is already the latest. */
@@ -105,7 +105,7 @@ public class Updater {
     public static void installCached(Activity act) {
         File f = ApkProvider.cached(act);
         if (f == null) {
-            toast(act, "مفيش نسخة متزّلة");
+            toast(act, "مفيش نسخة متنزّلة");
             return;
         }
         ApkProvider.install(act, f);
