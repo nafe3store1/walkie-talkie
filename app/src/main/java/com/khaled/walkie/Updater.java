@@ -19,8 +19,8 @@ import java.net.URL;
 public class Updater {
 
     public static final String REPO = "nafe3store1/walkie-talkie";
-    public static final int VERSION_CODE = 15;
-    public static final String VERSION_NAME = "2.4";
+    public static final int VERSION_CODE = 16;
+    public static final String VERSION_NAME = "3.0";
 
     public interface Callback {
         /** newer == false means this build is already the latest. */
@@ -40,12 +40,11 @@ public class Updater {
             @Override
             public void run() {
                 try {
-                    JSONObject rel = new JSONObject(http("https://api.github.com/repos/" + REPO + "/releases/latest"));
-                    final String tag = rel.optString("tag_name", "");
-                    final String clean = tag.startsWith("v") || tag.startsWith("V") ? tag.substring(1) : tag;
+                    final Release rel = latest();
+                    final String clean = rel.version;
                     final boolean newer = isNewer(clean, VERSION_NAME);
-                    final String url = apkUrl(rel);
-                    final String name = apkName(rel);
+                    final String url = rel.url;
+                    final String name = rel.name;
                     if (url != null) remember(ctx, url, name);
                     final boolean have = cachedFile(ctx, clean) != null;
                     main(new Runnable() {
@@ -74,11 +73,9 @@ public class Updater {
             @Override
             public void run() {
                 try {
-                    JSONObject rel = new JSONObject(http("https://api.github.com/repos/" + REPO + "/releases/latest"));
-                    String tag = rel.optString("tag_name", "");
-                    String clean = tag.startsWith("v") || tag.startsWith("V") ? tag.substring(1) : tag;
-                    String url = apkUrl(rel);
-                    String name = apkName(rel);
+                    Release rel = latest();
+                    String clean = rel.version;
+                    String url = rel.url;
                     if (url == null) throw new Exception("no apk");
                     File out = new File(ApkProvider.cacheDir(act), "walkie-" + clean + ".apk");
                     if (!out.exists() || out.length() == 0) download(url, out);
@@ -134,6 +131,51 @@ public class Updater {
     }
 
     // ---------------- helpers ----------------
+
+    /** tag + apk url for the newest release; API first, redirect fallback when the API is rate limited. */
+    private static class Release {
+        String version = "";
+        String url;
+        String name = "walkie.apk";
+    }
+
+    private static Release latest() throws Exception {
+        Release r = new Release();
+        try {
+            JSONObject rel = new JSONObject(http("https://api.github.com/repos/" + REPO + "/releases/latest"));
+            String tag = rel.optString("tag_name", "");
+            r.version = tag.startsWith("v") || tag.startsWith("V") ? tag.substring(1) : tag;
+            r.url = apkUrl(rel);
+            r.name = apkName(rel);
+            if (r.version.length() > 0 && r.url != null) return r;
+        } catch (Exception ignored) {
+        }
+        // fallback: the html endpoint redirects to /releases/tag/<tag>, no rate limit
+        String loc = redirect("https://github.com/" + REPO + "/releases/latest");
+        int i = loc.indexOf("/releases/tag/");
+        if (i < 0) throw new Exception("no release");
+        String tag = loc.substring(i + "/releases/tag/".length());
+        if (tag.indexOf('/') >= 0) tag = tag.substring(0, tag.indexOf('/'));
+        r.version = tag.startsWith("v") || tag.startsWith("V") ? tag.substring(1) : tag;
+        r.name = "walkie-" + r.version + ".apk";
+        r.url = "https://github.com/" + REPO + "/releases/download/" + tag + "/" + r.name;
+        return r;
+    }
+
+    private static String redirect(String url) throws Exception {
+        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+        c.setConnectTimeout(15000);
+        c.setReadTimeout(15000);
+        c.setRequestProperty("User-Agent", "walkie-app");
+        c.setInstanceFollowRedirects(false);
+        int code = c.getResponseCode();
+        String loc = c.getHeaderField("Location");
+        c.disconnect();
+        if (loc == null || (code != 301 && code != 302 && code != 303 && code != 307 && code != 308)) {
+            throw new Exception("no redirect");
+        }
+        return loc;
+    }
 
     private static String apkUrl(JSONObject rel) {
         JSONArray assets = rel.optJSONArray("assets");
@@ -196,19 +238,33 @@ public class Updater {
     }
 
     private static void download(String url, File out) throws Exception {
+        File part = new File(out.getParentFile(), out.getName() + ".part");
+        if (part.exists()) part.delete();
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
         c.setConnectTimeout(20000);
         c.setReadTimeout(60000);
         c.setRequestProperty("User-Agent", "walkie-app");
         c.setInstanceFollowRedirects(true);
-        InputStream in = c.getInputStream();
-        FileOutputStream fos = new FileOutputStream(out);
-        byte[] buf = new byte[16384];
-        int n;
-        while ((n = in.read(buf)) > 0) fos.write(buf, 0, n);
-        fos.close();
-        in.close();
-        c.disconnect();
+        try {
+            int code = c.getResponseCode();
+            if (code < 200 || code >= 300) throw new Exception("http " + code);
+            InputStream in = c.getInputStream();
+            FileOutputStream fos = new FileOutputStream(part);
+            byte[] buf = new byte[16384];
+            int n;
+            while ((n = in.read(buf)) > 0) fos.write(buf, 0, n);
+            fos.flush();
+            fos.close();
+            in.close();
+            if (part.length() == 0) throw new Exception("empty");
+            if (out.exists()) out.delete();
+            if (!part.renameTo(out)) throw new Exception("rename");
+        } catch (Exception e) {
+            part.delete();
+            throw e;
+        } finally {
+            c.disconnect();
+        }
     }
 
     private static void main(Runnable r) {
