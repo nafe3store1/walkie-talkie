@@ -1,5 +1,5 @@
 {
-  "version": 3,
+  "version": 5,
   "theme": {
     "bg": "#F2F5F7",
     "header": "#0B6E5B",
@@ -135,6 +135,12 @@
       ],
       "footer": [
         {
+          "label": "الطلبات ({{requests.count}})",
+          "style": "header",
+          "action": "go",
+          "screen": "requests"
+        },
+        {
           "label": "＋  إضافة رقم",
           "form": {
             "title": "إضافة رقم",
@@ -254,9 +260,9 @@
         {
           "type": "text",
           "label": "{{diag}}",
-          "size": 11,
-          "color": "onDarkFaint",
-          "padTop": 8
+          "size": 13,
+          "color": "onDarkDim",
+          "padTop": 10
         },
         {
           "type": "flex"
@@ -280,7 +286,7 @@
         {
           "type": "text",
           "label": "{{hint}}",
-          "size": 12,
+          "size": 13,
           "color": "onDarkFaint",
           "align": "center",
           "padBottom": 22
@@ -313,6 +319,52 @@
           ]
         }
       ]
+    },
+    "requests": {
+      "header": {
+        "title": "الطلبات",
+        "subtitle": "{{requests.count}} شغالة · {{requests.doneCount}} منفذة",
+        "actions": [
+          {
+            "label": "رجوع",
+            "style": "ghost",
+            "action": "back"
+          }
+        ]
+      },
+      "body": [
+        {
+          "type": "list",
+          "source": "requests.{{filter}}",
+          "empty": "{{emptyText}}",
+          "row": {
+            "avatar": "{{initial}}",
+            "title": "{{who}}",
+            "subtitle": "{{date}} · {{time}}",
+            "preview": "{{text}}",
+            "note": "{{note}}",
+            "buttons": [
+              {
+                "label": "✓ تم",
+                "style": "primary",
+                "action": "markDone",
+                "when": "canDone"
+              },
+              {
+                "label": "↩ رجّع",
+                "style": "ghost",
+                "action": "unmarkDone",
+                "when": "canUndo"
+              }
+            ]
+          }
+        }
+      ],
+      "chips": {
+        "source": "kinds",
+        "action": "pickKind",
+        "top": true
+      }
     }
   }
 }
