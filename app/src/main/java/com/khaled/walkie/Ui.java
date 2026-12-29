@@ -142,6 +142,20 @@ public class Ui {
         return two(cal.get(java.util.Calendar.HOUR_OF_DAY)) + ":" + two(cal.get(java.util.Calendar.MINUTE));
     }
 
+    /** 29/12 */
+    public static String date(long ms) {
+        if (ms <= 0) return "";
+        java.text.SimpleDateFormat f = new java.text.SimpleDateFormat("dd/MM", java.util.Locale.US);
+        return f.format(new java.util.Date(ms));
+    }
+
+    /** 9:10 ص */
+    public static String time(long ms) {
+        if (ms <= 0) return "";
+        java.text.SimpleDateFormat f = new java.text.SimpleDateFormat("h:mm a", java.util.Locale.US);
+        return f.format(new java.util.Date(ms)).replace("AM", "ص").replace("PM", "م");
+    }
+
     public static String dur(int seconds) {
         int m = seconds / 60;
         int s = seconds % 60;
