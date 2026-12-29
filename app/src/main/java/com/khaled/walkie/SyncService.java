@@ -346,14 +346,15 @@ public class SyncService extends Service {
                     }
                 }
 
-                long rowId = db.insertIncoming(id, sender, kind, text, localAudio, dur, created);
+                long rowId = db.insertIncoming(id, sender, kind, text, localAudio, dur, created,
+                        o.optInt("done", 0), o.optLong("doneAt", 0), o.optString("doneBy", ""));
                 ackIds.add(id);
                 if (rowId > 0) {
                     if (firstPeer == null) firstPeer = sender;
                     String shownName = db.contactName(sender);
                     if (shownName == null) shownName = senderName;
                     if (!localAudio.isEmpty()) {
-                        notifyMessage("صوت من " + shownName, "مدة " + Ui.dur(dur) + " — اتشغل تلقائي", sender);
+                        notifyMessage("صوت من " + shownName, "مدة " + Ui.dur(dur) + " · اتشغّل تلقائيًا", sender);
                         playIfPossible(new File(localAudio));
                     } else {
                         notifyMessage("رسالة من " + shownName, text, sender);
