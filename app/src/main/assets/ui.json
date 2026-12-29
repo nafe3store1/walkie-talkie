@@ -1,8 +1,9 @@
 {
-  "version": 2,
+  "version": 3,
   "theme": {
     "bg": "#F2F5F7",
     "header": "#0B6E5B",
+    "headerDark": "#095A4A",
     "accent": "#16A34A",
     "red": "#DC2626",
     "text": "#10231F",
@@ -10,9 +11,71 @@
     "white": "#FFFFFF",
     "bubbleMine": "#D9FDD3",
     "warnBg": "#FFE58A",
-    "warnText": "#4A3B00"
+    "warnText": "#4A3B00",
+    "onDark": "#BFD9D2",
+    "onDarkDim": "#CFE8E0",
+    "onDarkFaint": "#9FC4BB"
   },
   "screens": {
+    "onboard": {
+      "layout": {
+        "bg": "bg",
+        "padding": [
+          18,
+          0,
+          18,
+          18
+        ]
+      },
+      "header": {
+        "title": "ووكي توكي",
+        "subtitle": "جهاز لا سلكي بينك وبين اللي تحبه"
+      },
+      "body": [
+        {
+          "type": "text",
+          "label": "اكتب اسمك ورقمك",
+          "size": 20,
+          "bold": true,
+          "padTop": 22
+        },
+        {
+          "type": "text",
+          "label": "الرقم هو حسابك — مفيش كود ومفيش تسجيل معقد. اكتبه وادخل.",
+          "size": 14,
+          "color": "muted",
+          "padTop": 6,
+          "padBottom": 18
+        },
+        {
+          "type": "field",
+          "name": "name",
+          "hint": "اسمك",
+          "kind": "text",
+          "marginBottom": 12
+        },
+        {
+          "type": "field",
+          "name": "phone",
+          "hint": "رقم الموبايل مثال 01000000000",
+          "kind": "phone"
+        },
+        {
+          "type": "button",
+          "label": "{{buttonLabel}}",
+          "style": "primary",
+          "size": 17,
+          "action": "register"
+        },
+        {
+          "type": "text",
+          "label": "{{status}}",
+          "size": 13,
+          "color": "muted",
+          "padTop": 12
+        }
+      ]
+    },
     "home": {
       "header": {
         "title": "ووكي توكي",
@@ -73,7 +136,27 @@
       "footer": [
         {
           "label": "＋  إضافة رقم",
-          "action": "addContact"
+          "form": {
+            "title": "إضافة رقم",
+            "positive": "حفظ",
+            "negative": "إلغاء",
+            "invalid": "رقم غير صحيح",
+            "minDigits": 8,
+            "phoneField": "phone",
+            "action": "addContact",
+            "fields": [
+              {
+                "name": "name",
+                "hint": "الاسم",
+                "type": "text"
+              },
+              {
+                "name": "phone",
+                "hint": "الرقم مثال 01000000000",
+                "type": "phone"
+              }
+            ]
+          }
         }
       ]
     },
@@ -119,6 +202,117 @@
           "action": "toggleRecord"
         }
       }
+    },
+    "call": {
+      "layout": {
+        "bg": "headerDark",
+        "gravity": "center",
+        "padding": [
+          20,
+          56,
+          20,
+          28
+        ]
+      },
+      "body": [
+        {
+          "type": "avatar",
+          "label": "{{initial}}",
+          "size": 96,
+          "textSize": 40,
+          "marginBottom": 16
+        },
+        {
+          "type": "text",
+          "label": "{{name}}",
+          "size": 24,
+          "color": "white",
+          "bold": true
+        },
+        {
+          "type": "text",
+          "label": "{{peer}}",
+          "size": 14,
+          "color": "onDark",
+          "padTop": 4,
+          "padBottom": 12
+        },
+        {
+          "type": "text",
+          "label": "{{state}}",
+          "size": 16,
+          "color": "onDarkDim"
+        },
+        {
+          "type": "text",
+          "label": "{{timer}}",
+          "size": 15,
+          "color": "onDarkFaint",
+          "padTop": 6,
+          "when": "showTimer"
+        },
+        {
+          "type": "text",
+          "label": "{{diag}}",
+          "size": 11,
+          "color": "onDarkFaint",
+          "padTop": 8
+        },
+        {
+          "type": "flex"
+        },
+        {
+          "type": "talk",
+          "label": "{{talkLabel}}",
+          "style": "accent",
+          "styleVar": "talkStyle",
+          "width": 210,
+          "height": 150,
+          "marginBottom": 14,
+          "when": "showTalk",
+          "down": {
+            "action": "talkDown"
+          },
+          "up": {
+            "action": "talkUp"
+          }
+        },
+        {
+          "type": "text",
+          "label": "{{hint}}",
+          "size": 12,
+          "color": "onDarkFaint",
+          "align": "center",
+          "padBottom": 22
+        },
+        {
+          "type": "button",
+          "label": "إنهاء المكالمة",
+          "style": "red",
+          "size": 16,
+          "action": "hangup",
+          "when": "showEnd"
+        },
+        {
+          "type": "actions",
+          "padTop": 18,
+          "when": "showActions",
+          "items": [
+            {
+              "label": "قبول",
+              "style": "primary",
+              "size": 17,
+              "action": "acceptCall"
+            },
+            {
+              "label": "رفض",
+              "style": "red",
+              "size": 17,
+              "action": "rejectCall"
+            }
+          ]
+        }
+      ]
     }
   }
 }
