@@ -3,34 +3,27 @@ package com.khaled.walkie;
 import android.app.Activity;
 import android.content.Intent;
 import android.os.Bundle;
-import android.text.InputType;
-import android.view.Gravity;
-import android.view.MotionEvent;
-import android.view.View;
-import android.widget.EditText;
-import android.widget.LinearLayout;
-import android.widget.ScrollView;
-import android.widget.TextView;
 import android.widget.Toast;
 
-import java.io.File;
-import java.util.List;
+import org.json.JSONObject;
 
-public class ChatActivity extends Activity implements SyncService.Listener {
+import java.io.File;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+/** One conversation: text, requests, notes and voice. Screens come from the bundle. */
+public class ChatActivity extends Activity implements SyncService.Listener, Renderer.Data, Renderer.Act {
 
     private String peer;
     private String peerName;
     private Prefs prefs;
     private Db db;
-    private LinearLayout list;
-    private ScrollView scroll;
-    private EditText input;
-    private TextView mic;
-    private TextView kindText;
+    private Renderer.Screen screen;
     private String kind = "text";
     private Recorder recorder;
     private boolean recording = false;
-    private TextView[] chips;
 
     @Override
     protected void onCreate(Bundle b) {
@@ -40,108 +33,22 @@ public class ChatActivity extends Activity implements SyncService.Listener {
         db = new Db(this);
         peerName = db.contactName(peer);
         if (peerName == null) peerName = peer;
+        build();
+        paint();
+    }
 
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(Ui.BG);
-
-        LinearLayout header = Ui.header(this, peerName, peer);
-        TextView callBtn = Ui.pillButton(this, "اتصل", Ui.ACCENT, Ui.WHITE);
-        callBtn.setTextSize(13);
-        callBtn.setPadding(Ui.dp(this, 14), Ui.dp(this, 8), Ui.dp(this, 14), Ui.dp(this, 8));
-        callBtn.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                Intent i = new Intent(ChatActivity.this, CallActivity.class);
-                i.putExtra("peer", peer);
-                i.putExtra("incoming", false);
-                startActivity(i);
-            }
-        });
-        header.addView(callBtn);
-        root.addView(header, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-
-        scroll = new ScrollView(this);
-        list = new LinearLayout(this);
-        list.setOrientation(LinearLayout.VERTICAL);
-        list.setPadding(Ui.dp(this, 12), Ui.dp(this, 12), Ui.dp(this, 12), Ui.dp(this, 12));
-        scroll.addView(list);
-        root.addView(scroll, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
-
-        // kind chips
-        LinearLayout chipsRow = new LinearLayout(this);
-        chipsRow.setOrientation(LinearLayout.HORIZONTAL);
-        chipsRow.setPadding(Ui.dp(this, 12), Ui.dp(this, 6), Ui.dp(this, 12), 0);
-        chips = new TextView[3];
-        String[] labels = {"نص", "طلب", "ملاحظة"};
-        String[] values = {"text", "request", "note"};
-        for (int i = 0; i < 3; i++) {
-            final String val = values[i];
-            final TextView chip = Ui.pillButton(this, labels[i], Ui.WHITE, Ui.MUTED);
-            chip.setTextSize(13);
-            chip.setPadding(Ui.dp(this, 14), Ui.dp(this, 7), Ui.dp(this, 14), Ui.dp(this, 7));
-            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            clp.rightMargin = Ui.dp(this, 8);
-            chip.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    kind = val;
-                    paintChips();
-                }
-            });
-            chipsRow.addView(chip, clp);
-            chips[i] = chip;
+    private void build() {
+        JSONObject spec = UiBundle.spec(this);
+        JSONObject screens = spec == null ? null : spec.optJSONObject("screens");
+        JSONObject chat = screens == null ? null : screens.optJSONObject("chat");
+        if (chat == null) {
+            Toast.makeText(this, "ملف الواجهة مش موجود", Toast.LENGTH_LONG).show();
+            finish();
+            return;
         }
-        root.addView(chipsRow);
-
-        // input row
-        LinearLayout inputRow = new LinearLayout(this);
-        inputRow.setOrientation(LinearLayout.HORIZONTAL);
-        inputRow.setGravity(Gravity.CENTER_VERTICAL);
-        inputRow.setPadding(Ui.dp(this, 12), Ui.dp(this, 8), Ui.dp(this, 12), Ui.dp(this, 12));
-
-        input = new EditText(this);
-        input.setHint("اكتب رسالتك…");
-        input.setTextSize(15);
-        input.setTextColor(Ui.TEXT);
-        input.setHintTextColor(Ui.MUTED);
-        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
-        input.setMaxLines(4);
-        input.setTypeface(Ui.tf(this));
-        input.setBackground(Ui.round(Ui.WHITE, this, 20));
-        input.setPadding(Ui.dp(this, 16), Ui.dp(this, 10), Ui.dp(this, 16), Ui.dp(this, 10));
-        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        ilp.rightMargin = Ui.dp(this, 8);
-        inputRow.addView(input, ilp);
-
-        TextView send = Ui.pillButton(this, "إرسال", Ui.ACCENT, Ui.WHITE);
-        send.setTextSize(14);
-        send.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                sendText();
-            }
-        });
-        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        slp.rightMargin = Ui.dp(this, 8);
-        inputRow.addView(send, slp);
-
-        mic = Ui.pillButton(this, "●", Ui.HEADER, Ui.WHITE);
-        mic.setTextSize(18);
-        mic.setPadding(Ui.dp(this, 14), Ui.dp(this, 8), Ui.dp(this, 14), Ui.dp(this, 8));
-        mic.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                toggleRecording();
-            }
-        });
-        inputRow.addView(mic);
-
-        root.addView(inputRow, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-
-        setContentView(root);
-        paintChips();
-        refresh();
+        screen = Renderer.build(this, chat, spec.optJSONObject("theme"), this, this);
+        setContentView(screen.root);
+        screen.refresh();
     }
 
     @Override
@@ -161,7 +68,6 @@ public class ChatActivity extends Activity implements SyncService.Listener {
 
     @Override
     public void onBackPressed() {
-        // never leave the user stranded: the contact list is always the way back
         Intent home = new Intent(this, HomeActivity.class);
         home.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         startActivity(home);
@@ -182,24 +88,126 @@ public class ChatActivity extends Activity implements SyncService.Listener {
     public void onIncomingCall(String callId, String from, String name) {
     }
 
-    private void paintChips() {
-        String[] values = {"text", "request", "note"};
-        for (int i = 0; i < chips.length; i++) {
-            boolean on = values[i].equals(kind);
-            chips[i].setBackground(Ui.round(on ? Ui.HEADER : Ui.WHITE, this, 18));
-            chips[i].setTextColor(on ? Ui.WHITE : Ui.MUTED);
-        }
-        input.setHint("text".equals(kind) ? "اكتب رسالتك…" : ("request".equals(kind) ? "اكتب طلبك…" : "اكتب ملاحظتك…"));
+    // ---------------- data for the renderer ----------------
+
+    @Override
+    public Map<String, String> vars() {
+        Map<String, String> v = new HashMap<String, String>();
+        v.put("peer", peer == null ? "" : peer);
+        v.put("peerName", peerName == null ? "" : peerName);
+        v.put("kind", kind);
+        v.put("micLabel", recording ? "■ إيقاف" : "●");
+        v.put("micStyle", recording ? "red" : "");
+        v.put("hint", hintFor(kind));
+        return v;
     }
 
-    private void sendText() {
-        String text = input.getText().toString().trim();
+    private String hintFor(String k) {
+        if (recording) return "جاري التسجيل… دوس إيقاف لما تخلص";
+        if ("request".equals(k)) return "اكتب طلبك…";
+        if ("note".equals(k)) return "اكتب ملاحظتك…";
+        return "اكتب رسالتك…";
+    }
+
+    @Override
+    public List<Map<String, String>> rows(String source) {
+        List<Map<String, String>> out = new ArrayList<Map<String, String>>();
+        if (!"messages".equals(source)) return out;
+        List<Db.Msg> msgs = db.thread(peer);
+        for (Db.Msg m : msgs) {
+            Map<String, String> r = new HashMap<String, String>();
+            r.put("mine", m.dir == 1 ? "1" : "0");
+            String tag = "";
+            if ("request".equals(m.kind)) tag = "• طلب";
+            else if ("note".equals(m.kind)) tag = "• ملاحظة";
+            r.put("tag", tag);
+            if (m.audio != null && !m.audio.isEmpty()) {
+                r.put("voice", "▶  صوت " + Ui.dur(m.dur));
+                r.put("audio", m.audio);
+                r.put("text", "");
+            } else {
+                r.put("voice", "");
+                r.put("text", m.body == null ? "" : m.body);
+            }
+            String status = "";
+            if (m.dir == 1) {
+                if (m.state == Db.STATE_PENDING) status = "في الطابور — هيتبعت أول ما النت يرجع";
+                else if (m.state == Db.STATE_SENT) status = "اتبعت · وصل؟";
+                else if (m.state == Db.STATE_ACKED) status = "وصل ✓";
+            }
+            r.put("meta", Ui.clock(m.created) + (status.isEmpty() ? "" : " · " + status));
+            out.add(r);
+        }
+        return out;
+    }
+
+    @Override
+    public List<Map<String, String>> chips(String source) {
+        List<Map<String, String>> out = new ArrayList<Map<String, String>>();
+        String[] labels = {"نص", "طلب", "ملاحظة"};
+        String[] values = {"text", "request", "note"};
+        for (int i = 0; i < labels.length; i++) {
+            Map<String, String> c = new HashMap<String, String>();
+            c.put("label", labels[i]);
+            c.put("value", values[i]);
+            c.put("on", values[i].equals(kind) ? "1" : "0");
+            out.add(c);
+        }
+        return out;
+    }
+
+    // ---------------- actions from the renderer ----------------
+
+    @Override
+    public void run(String action, Map<String, String> ctx) {
+        if ("sendText".equals(action)) {
+            sendText(ctx.get("input"));
+        } else if ("startCall".equals(action)) {
+            startCall();
+        } else if ("pickKind".equals(action)) {
+            kind = ctx.get("value");
+            paint();
+        } else if ("toggleRecord".equals(action) || "startVoice".equals(action) || "stopVoice".equals(action)) {
+            toggleRecording();
+        } else if ("playVoice".equals(action)) {
+            String path = ctx.get("audio");
+            if (path != null && !path.isEmpty()) Player.play(new File(path), null);
+        }
+    }
+
+    // ---------------- screen state ----------------
+
+    private void refresh() {
+        if (screen == null) return;
+        screen.refresh();
+    }
+
+    private void paint() {
+        if (screen == null) return;
+        screen.paintChips();
+        if (screen.input != null) screen.input.setHint(hintFor(kind));
+        if (screen.side != null) {
+            screen.side.setText(recording ? "■ إيقاف" : "●");
+            screen.side.setBackground(Ui.round(recording ? Ui.RED : Ui.HEADER, this, 18));
+        }
+        refresh();
+    }
+
+    private void sendText(String raw) {
+        String text = raw == null ? "" : raw.trim();
         if (text.isEmpty()) return;
         db.insertOutgoing(peer, kind, text, "", 0);
-        input.setText("");
+        if (screen != null && screen.input != null) screen.input.setText("");
         SyncService.nudge();
         refresh();
         SyncService.start(this);
+    }
+
+    private void startCall() {
+        Intent i = new Intent(this, CallActivity.class);
+        i.putExtra("peer", peer);
+        i.putExtra("incoming", false);
+        startActivity(i);
     }
 
     private void toggleRecording() {
@@ -215,16 +223,12 @@ public class ChatActivity extends Activity implements SyncService.Listener {
                 return;
             }
             recording = true;
-            mic.setText("■ إيقاف");
-            mic.setBackground(Ui.round(Ui.RED, this, 18));
-            input.setHint("جاري التسجيل… دوس إيقاف لما تخلص");
+            paint();
         } else {
             recording = false;
             int dur = recorder.stop();
             File f = recorder.file();
-            mic.setText("●");
-            mic.setBackground(Ui.round(Ui.HEADER, this, 18));
-            paintChips();
+            paint();
             if (f != null && f.exists()) {
                 db.insertOutgoing(peer, "voice", "", f.getAbsolutePath(), dur);
                 SyncService.nudge();
@@ -232,78 +236,5 @@ public class ChatActivity extends Activity implements SyncService.Listener {
                 SyncService.start(this);
             }
         }
-    }
-
-    private void refresh() {
-        if (list == null) return;
-        list.removeAllViews();
-        List<Db.Msg> msgs = db.thread(peer);
-        if (msgs.isEmpty()) {
-            TextView empty = Ui.text(this, "ابدأ الكلام — دوس ● وسجّل أول صوت.", 14, Ui.MUTED, false);
-            empty.setGravity(Gravity.CENTER);
-            empty.setPadding(0, Ui.dp(this, 40), 0, 0);
-            list.addView(empty);
-            return;
-        }
-        for (Db.Msg m : msgs) list.addView(bubble(m));
-        scroll.post(new Runnable() {
-            @Override
-            public void run() {
-                scroll.fullScroll(View.FOCUS_DOWN);
-            }
-        });
-    }
-
-    private View bubble(final Db.Msg m) {
-        LinearLayout wrap = new LinearLayout(this);
-        wrap.setOrientation(LinearLayout.HORIZONTAL);
-        wrap.setGravity(m.dir == 1 ? Gravity.RIGHT : Gravity.LEFT);
-        LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        wlp.bottomMargin = Ui.dp(this, 6);
-        wrap.setLayoutParams(wlp);
-
-        LinearLayout col = new LinearLayout(this);
-        col.setOrientation(LinearLayout.VERTICAL);
-        col.setBackground(Ui.round(m.dir == 1 ? Ui.BUBBLE_MINE : Ui.WHITE, this, 14));
-        col.setPadding(Ui.dp(this, 12), Ui.dp(this, 9), Ui.dp(this, 12), Ui.dp(this, 8));
-        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        clp.rightMargin = Ui.dp(this, 40);
-        col.setLayoutParams(clp);
-
-        if (!"text".equals(m.kind)) {
-            String tag = "request".equals(m.kind) ? "طلب" : ("note".equals(m.kind) ? "ملاحظة" : "");
-            if (!tag.isEmpty()) {
-                TextView t = Ui.text(this, "• " + tag, 11, Ui.HEADER, true);
-                col.addView(t);
-            }
-        }
-
-        if (m.audio != null && !m.audio.isEmpty()) {
-            TextView play = Ui.text(this, "▶  صوت " + Ui.dur(m.dur), 15, Ui.TEXT, true);
-            play.setPadding(0, Ui.dp(this, 2), 0, 0);
-            play.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    Player.play(new File(m.audio), null);
-                }
-            });
-            col.addView(play);
-        } else {
-            TextView t = Ui.text(this, m.body, 15, Ui.TEXT, false);
-            col.addView(t);
-        }
-
-        String status = "";
-        if (m.dir == 1) {
-            if (m.state == Db.STATE_PENDING) status = "في الطابور — هيتبعت أول ما النت يرجع";
-            else if (m.state == Db.STATE_SENT) status = "اتبعت · وصل؟";
-            else if (m.state == Db.STATE_ACKED) status = "وصل ✓";
-        }
-        TextView meta = Ui.text(this, Ui.clock(m.created) + (status.isEmpty() ? "" : " · " + status), 10, Ui.MUTED, false);
-        meta.setPadding(0, Ui.dp(this, 4), 0, 0);
-        col.addView(meta);
-
-        wrap.addView(col);
-        return wrap;
     }
 }
