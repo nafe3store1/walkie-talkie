@@ -2,25 +2,23 @@ package com.khaled.walkie;
 
 import android.app.Activity;
 import android.content.Intent;
-import android.graphics.Color;
 import android.os.Bundle;
-import android.text.InputType;
-import android.view.Gravity;
-import android.view.View;
-import android.widget.EditText;
-import android.widget.LinearLayout;
-import android.widget.ScrollView;
-import android.widget.TextView;
 import android.widget.Toast;
 
 import org.json.JSONObject;
 
-public class OnboardActivity extends Activity {
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 
-    private EditText nameField;
-    private EditText phoneField;
-    private TextView button;
-    private TextView status;
+/** First run: name and phone, nothing else. Screens come from the interface bundle. */
+public class OnboardActivity extends Activity implements Renderer.Data, Renderer.Act {
+
+    private Renderer.Screen screen;
+    private String status = "";
+    private String buttonLabel = "افتح التطبيق";
+    private boolean busy = false;
 
     @Override
     protected void onCreate(Bundle b) {
@@ -32,85 +30,51 @@ public class OnboardActivity extends Activity {
             finish();
             return;
         }
-
-        ScrollView scroll = new ScrollView(this);
-        scroll.setBackgroundColor(Ui.BG);
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        scroll.addView(root);
-
-        LinearLayout header = Ui.header(this, "ووكي توكي", "جهاز لا سلكي بينك وبين اللي تحبه");
-        header.setPadding(Ui.dp(this, 20), Ui.dp(this, 22), Ui.dp(this, 20), Ui.dp(this, 22));
-        root.addView(header, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-
-        LinearLayout body = new LinearLayout(this);
-        body.setOrientation(LinearLayout.VERTICAL);
-        body.setPadding(Ui.dp(this, 18), Ui.dp(this, 22), Ui.dp(this, 18), Ui.dp(this, 18));
-        root.addView(body, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-
-        TextView t1 = Ui.text(this, "اكتب اسمك ورقمك", 20, Ui.TEXT, true);
-        body.addView(t1);
-
-        TextView t2 = Ui.text(this, "الرقم هو حسابك — مفيش كود ومفيش تسجيل معقد. اكتبه وادخل.", 14, Ui.MUTED, false);
-        t2.setPadding(0, Ui.dp(this, 6), 0, Ui.dp(this, 18));
-        body.addView(t2);
-
-        nameField = new EditText(this);
-        nameField.setHint("اسمك");
-        nameField.setTextSize(17);
-        nameField.setSingleLine(true);
-        nameField.setTypeface(Ui.tf(this));
-        nameField.setTextColor(Ui.TEXT);
-        nameField.setHintTextColor(Ui.MUTED);
-        nameField.setBackground(Ui.round(Ui.WHITE, this, 14));
-        nameField.setPadding(Ui.dp(this, 16), Ui.dp(this, 14), Ui.dp(this, 16), Ui.dp(this, 14));
-        LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        flp.bottomMargin = Ui.dp(this, 12);
-        body.addView(nameField, flp);
-
-        phoneField = new EditText(this);
-        phoneField.setHint("رقم الموبايل مثال 01000000000");
-        phoneField.setTextSize(17);
-        phoneField.setSingleLine(true);
-        phoneField.setTypeface(Ui.tf(this));
-        phoneField.setInputType(InputType.TYPE_CLASS_PHONE);
-        phoneField.setTextColor(Ui.TEXT);
-        phoneField.setHintTextColor(Ui.MUTED);
-        phoneField.setBackground(Ui.round(Ui.WHITE, this, 14));
-        phoneField.setPadding(Ui.dp(this, 16), Ui.dp(this, 14), Ui.dp(this, 16), Ui.dp(this, 14));
-        body.addView(phoneField, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-
-        button = Ui.pillButton(this, "افتح التطبيق", Ui.ACCENT, Ui.WHITE);
-        button.setTextSize(17);
-        button.setPadding(0, Ui.dp(this, 16), 0, Ui.dp(this, 16));
-        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        blp.topMargin = Ui.dp(this, 20);
-        body.addView(button, blp);
-
-        status = Ui.text(this, "", 13, Ui.MUTED, false);
-        status.setGravity(Gravity.CENTER);
-        status.setPadding(0, Ui.dp(this, 12), 0, 0);
-        body.addView(status);
-
-        TextView note = Ui.text(this, "بياناتك بتتحفظ — مفيش أي حذف، وكل صوت بيفضل في المحادثة.",
-                12, Ui.MUTED, false);
-        note.setGravity(Gravity.CENTER);
-        note.setPadding(0, Ui.dp(this, 26), 0, 0);
-        body.addView(note);
-
-        button.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                doRegister();
-            }
-        });
-
-        setContentView(scroll);
+        build();
     }
 
-    private void doRegister() {
-        final String name = nameField.getText().toString().trim();
-        String phone = phoneField.getText().toString().trim();
+    private void build() {
+        JSONObject spec = UiBundle.spec(this);
+        JSONObject screens = spec == null ? null : spec.optJSONObject("screens");
+        JSONObject onboard = screens == null ? null : screens.optJSONObject("onboard");
+        if (onboard == null) {
+            Toast.makeText(this, "ملف الواجهة مش موجود", Toast.LENGTH_LONG).show();
+            finish();
+            return;
+        }
+        screen = Renderer.build(this, onboard, spec.optJSONObject("theme"), this, this);
+        setContentView(screen.root);
+    }
+
+    @Override
+    public Map<String, String> vars() {
+        Map<String, String> v = new HashMap<String, String>();
+        v.put("status", status);
+        v.put("buttonLabel", buttonLabel);
+        return v;
+    }
+
+    @Override
+    public List<Map<String, String>> rows(String source) {
+        return new ArrayList<Map<String, String>>();
+    }
+
+    @Override
+    public List<Map<String, String>> chips(String source) {
+        return new ArrayList<Map<String, String>>();
+    }
+
+    @Override
+    public void run(String action, Map<String, String> ctx) {
+        if ("register".equals(action)) {
+            doRegister(ctx.get("name"), ctx.get("phone"));
+        }
+    }
+
+    private void doRegister(String rawName, String rawPhone) {
+        if (busy) return;
+        final String name = rawName == null ? "" : rawName.trim();
+        String phone = rawPhone == null ? "" : rawPhone.trim();
         if (name.length() < 2) {
             Toast.makeText(this, "اكتب اسمك", Toast.LENGTH_SHORT).show();
             return;
@@ -125,9 +89,10 @@ public class OnboardActivity extends Activity {
             else phone = "+" + phone;
         }
         final String finalPhone = phone;
-        button.setEnabled(false);
-        button.setText("جاري الفتح…");
-        status.setText("بنتأكد من الرقم…");
+        busy = true;
+        buttonLabel = "جاري الفتح…";
+        status = "بنتأكد من الرقم…";
+        screen.update();
 
         new Thread(new Runnable() {
             @Override
@@ -149,10 +114,10 @@ public class OnboardActivity extends Activity {
                     runOnUiThread(new Runnable() {
                         @Override
                         public void run() {
-                            button.setEnabled(true);
-                            button.setText("افتح التطبيق");
-                            status.setTextColor(Ui.RED);
-                            status.setText("مش عارفين نوصل بالنت — اتأكد من الاتصال وجرب تاني");
+                            busy = false;
+                            buttonLabel = "افتح التطبيق";
+                            status = "مش عارفين نوصل بالنت — اتأكد من الاتصال وجرب تاني";
+                            screen.update();
                         }
                     });
                 }
