@@ -102,6 +102,7 @@ public class HomeActivity extends Activity implements SyncService.Listener, Rend
         v.put("update.version", latestVersion);
         v.put("updateLine", latestVersion.isEmpty() ? "" : (" · المتاح " + latestVersion));
         v.put("bundle", bundleLine);
+        v.put("requests.count", String.valueOf(db.openRequestCount()));
         return v;
     }
 
@@ -148,6 +149,13 @@ public class HomeActivity extends Activity implements SyncService.Listener, Rend
             doUpdate();
         } else if ("shareApp".equals(action)) {
             shareApp();
+        } else if ("go".equals(action)) {
+            String target = ctx.get("screen");
+            if (target != null && !target.isEmpty()) {
+                Intent i = new Intent(this, ScreenActivity.class);
+                i.putExtra("screen", target);
+                startActivity(i);
+            }
         } else if ("dismiss".equals(action)) {
             // menu closed itself
         }
