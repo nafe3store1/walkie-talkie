@@ -235,7 +235,7 @@ export default {
         if (!u) return j({ error: 'unauthorized' }, 401);
         const since = Number(url.searchParams.get('since') || 0);
         const res = await env.DB.prepare(
-          'SELECT id, from_phone AS sender, from_name AS senderName, kind, body AS text, audio_id AS audioId, dur, created, (SELECT chunks FROM audio WHERE audio.id = messages.audio_id) AS audioChunks FROM messages WHERE to_phone = ? AND id > ? ORDER BY id ASC LIMIT 200'
+          'SELECT id, from_phone AS sender, from_name AS senderName, kind, body AS text, audio_id AS audioId, dur, created, done, done_at AS doneAt, done_by AS doneBy, (SELECT chunks FROM audio WHERE audio.id = messages.audio_id) AS audioChunks FROM messages WHERE to_phone = ? AND id > ? ORDER BY id ASC LIMIT 200'
         ).bind(u.phone, since).all();
         const list = res.results || [];
         const lastId = list.length ? list[list.length - 1].id : since;
@@ -271,9 +271,36 @@ export default {
         if (!u) return j({ error: 'unauthorized' }, 401);
         const peer = normPhone(url.searchParams.get('peer'));
         const res = await env.DB.prepare(
-          'SELECT id, from_phone AS sender, from_name AS senderName, to_phone AS recipient, kind, body AS text, audio_id AS audioId, dur, created FROM messages WHERE (from_phone = ? AND to_phone = ?) OR (from_phone = ? AND to_phone = ?) ORDER BY id ASC LIMIT 500'
+          'SELECT id, from_phone AS sender, from_name AS senderName, to_phone AS recipient, kind, body AS text, audio_id AS audioId, dur, created, done, done_at AS doneAt, done_by AS doneBy FROM messages WHERE (from_phone = ? AND to_phone = ?) OR (from_phone = ? AND to_phone = ?) ORDER BY id ASC LIMIT 500'
         ).bind(u.phone, peer, peer, u.phone).all();
         return j({ ok: true, messages: res.results || [] });
+      }
+
+      // ---- mark a request done (either side may mark; the log says who) ----
+      if (path === '/done' && req.method === 'POST') {
+        const u = await auth(req, env);
+        if (!u) return j({ error: 'unauthorized' }, 401);
+        const b = await readJson(req);
+        const id = Number(b.id || 0);
+        const done = Number(b.done ? 1 : 0);
+        if (!id) return j({ error: 'missing id' }, 400);
+        const row = await env.DB.prepare('SELECT from_phone, to_phone, kind FROM messages WHERE id = ?').bind(id).first();
+        if (!row) return j({ error: 'not found' }, 404);
+        if (row.from_phone !== u.phone && row.to_phone !== u.phone) return j({ error: 'forbidden' }, 403);
+        const at = done ? now() : 0;
+        await env.DB.prepare('UPDATE messages SET done = ?, done_at = ?, done_by = ? WHERE id = ?')
+          .bind(done, at, done ? u.phone : null, id).run();
+        return j({ ok: true, id, done, doneAt: at, doneBy: done ? u.phone : null });
+      }
+
+      // ---- every request that involves me, both directions ----
+      if (path === '/requests') {
+        const u = await auth(req, env);
+        if (!u) return j({ error: 'unauthorized' }, 401);
+        const res = await env.DB.prepare(
+          "SELECT id, from_phone AS sender, from_name AS senderName, to_phone AS recipient, body AS text, created, done, done_at AS doneAt, done_by AS doneBy FROM messages WHERE kind = 'request' AND (from_phone = ? OR to_phone = ?) ORDER BY id DESC LIMIT 500"
+        ).bind(u.phone, u.phone).all();
+        return j({ ok: true, requests: res.results || [] });
       }
 
       // ---- audio upload (chunked) ----
