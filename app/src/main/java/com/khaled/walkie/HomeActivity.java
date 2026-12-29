@@ -4,33 +4,32 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.DialogInterface;
 import android.content.Intent;
-import android.graphics.Typeface;
 import android.os.Build;
 import android.os.Bundle;
 import android.text.InputType;
-import android.view.Gravity;
 import android.view.View;
 import android.widget.EditText;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
-import android.widget.TextView;
 import android.widget.Toast;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
-public class HomeActivity extends Activity implements SyncService.Listener {
+/** The contact list. Everything on screen comes from the interface bundle. */
+public class HomeActivity extends Activity implements SyncService.Listener, Renderer.Data, Renderer.Act {
 
-    private LinearLayout list;
     private Prefs prefs;
     private Db db;
-    private TextView subtitle;
-    private TextView updateBar;
+    private Renderer.Screen screen;
     private String latestVersion = "";
     private boolean latestNewer = false;
     private boolean latestDownloaded = false;
+    private String bundleLine = "";
 
     @Override
     protected void onCreate(Bundle b) {
@@ -45,79 +44,27 @@ public class HomeActivity extends Activity implements SyncService.Listener {
         if (Build.VERSION.SDK_INT >= 33) {
             requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 10);
         }
-
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(Ui.BG);
-
-        LinearLayout header = Ui.header(this, "دفتر الأرقام", prefs.name() + " · " + prefs.phone());
-        TextView menu = Ui.pillButton(this, "☰", 0x33FFFFFF, Ui.WHITE);
-        menu.setTextSize(16);
-        menu.setPadding(Ui.dp(this, 16), Ui.dp(this, 6), Ui.dp(this, 16), Ui.dp(this, 6));
-        menu.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                showMenu();
-            }
-        });
-        header.addView(menu);
-
-        TextView share = Ui.pillButton(this, "مشاركة", 0x33FFFFFF, Ui.WHITE);
-        share.setTextSize(13);
-        share.setPadding(Ui.dp(this, 14), Ui.dp(this, 8), Ui.dp(this, 14), Ui.dp(this, 8));
-        LinearLayout.LayoutParams shlp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        shlp.rightMargin = Ui.dp(this, 8);
-        share.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                shareApp();
-            }
-        });
-        header.addView(share, shlp);
-        root.addView(header, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-
-        updateBar = Ui.text(this, "", 13, 0xFF4A3B00, true);
-        updateBar.setBackgroundColor(0xFFFFE58A);
-        updateBar.setPadding(Ui.dp(this, 16), Ui.dp(this, 10), Ui.dp(this, 16), Ui.dp(this, 10));
-        updateBar.setVisibility(View.GONE);
-        updateBar.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                doUpdate();
-            }
-        });
-        root.addView(updateBar, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-
-        ScrollView scroll = new ScrollView(this);
-        list = new LinearLayout(this);
-        list.setOrientation(LinearLayout.VERTICAL);
-        list.setPadding(Ui.dp(this, 14), Ui.dp(this, 14), Ui.dp(this, 14), Ui.dp(this, 90));
-        scroll.addView(list);
-        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f);
-        root.addView(scroll, slp);
-
-        LinearLayout bottom = new LinearLayout(this);
-        bottom.setOrientation(LinearLayout.VERTICAL);
-        bottom.setPadding(Ui.dp(this, 14), Ui.dp(this, 10), Ui.dp(this, 14), Ui.dp(this, 14));
-        bottom.setBackgroundColor(Ui.BG);
-        TextView add = Ui.pillButton(this, "＋  إضافة رقم", Ui.ACCENT, Ui.WHITE);
-        add.setTextSize(16);
-        add.setPadding(0, Ui.dp(this, 15), 0, Ui.dp(this, 15));
-        add.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                showAddDialog();
-            }
-        });
-        bottom.addView(add, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-        root.addView(bottom, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-
-        setContentView(root);
+        build();
         SyncService.start(this);
         Updater.cleanOld(this);
         refresh();
         syncContacts();
         checkUpdate();
+        checkBundle();
+    }
+
+    private void build() {
+        JSONObject spec = UiBundle.spec(this);
+        JSONObject screens = spec == null ? null : spec.optJSONObject("screens");
+        JSONObject home = screens == null ? null : screens.optJSONObject("home");
+        if (home == null) {
+            Toast.makeText(this, "ملف الواجهة مش موجود", Toast.LENGTH_LONG).show();
+            finish();
+            return;
+        }
+        screen = Renderer.build(this, home, spec.optJSONObject("theme"), this, this);
+        setContentView(screen.root);
+        screen.refresh();
     }
 
     @Override
@@ -136,12 +83,6 @@ public class HomeActivity extends Activity implements SyncService.Listener {
     }
 
     @Override
-    public void onBackPressed() {
-        // home screen: leave normally. The foreground service keeps receiving.
-        super.onBackPressed();
-    }
-
-    @Override
     public void onDataChanged(String peer) {
         runOnUiThread(new Runnable() {
             @Override
@@ -155,6 +96,71 @@ public class HomeActivity extends Activity implements SyncService.Listener {
     public void onIncomingCall(String callId, String from, String name) {
     }
 
+    // ---------------- data for the renderer ----------------
+
+    @Override
+    public Map<String, String> vars() {
+        Map<String, String> v = new HashMap<String, String>();
+        v.put("name", prefs.name() == null ? "" : prefs.name());
+        v.put("phone", prefs.phone() == null ? "" : prefs.phone());
+        v.put("version", Updater.currentVersion());
+        v.put("update.available", latestNewer ? "1" : "0");
+        v.put("update.version", latestVersion);
+        v.put("updateLine", latestVersion.isEmpty() ? "" : (" · المتاح " + latestVersion));
+        v.put("bundle", bundleLine);
+        return v;
+    }
+
+    @Override
+    public List<Map<String, String>> rows(String source) {
+        List<Map<String, String>> out = new ArrayList<Map<String, String>>();
+        if (!"contacts".equals(source)) return out;
+        List<String[]> contacts = db.contacts();
+        for (String[] c : contacts) {
+            String phone = c[0];
+            String name = c[1] == null || c[1].isEmpty() ? phone : c[1];
+            Map<String, String> r = new HashMap<String, String>();
+            r.put("phone", phone);
+            r.put("name", name);
+            r.put("initial", name.substring(0, 1));
+            Db.Msg last = db.lastMessage(phone);
+            String preview = "";
+            if (last != null) {
+                preview = last.dir == 1 ? "أنت: " : "";
+                preview += "voice".equals(last.kind) ? "● صوت " + Ui.dur(last.dur) : last.body;
+            }
+            r.put("preview", preview);
+            out.add(r);
+        }
+        return out;
+    }
+
+    @Override
+    public List<Map<String, String>> chips(String source) {
+        return new ArrayList<Map<String, String>>();
+    }
+
+    // ---------------- actions from the renderer ----------------
+
+    @Override
+    public void run(String action, Map<String, String> ctx) {
+        if ("openChat".equals(action)) {
+            openChat(ctx.get("phone"));
+        } else if ("startCall".equals(action)) {
+            startCall(ctx.get("phone"));
+        } else if ("addContact".equals(action)) {
+            showAddDialog();
+        } else if ("installUpdate".equals(action)) {
+            doUpdate();
+        } else if ("shareApp".equals(action)) {
+            shareApp();
+        } else if ("dismiss".equals(action)) {
+            // menu closed itself
+        }
+    }
+
+    // ---------------- update + bundle ----------------
+
     private void checkUpdate() {
         Updater.check(this, new Updater.Callback() {
             @Override
@@ -162,18 +168,32 @@ public class HomeActivity extends Activity implements SyncService.Listener {
                 latestVersion = latest;
                 latestNewer = newer;
                 latestDownloaded = downloaded;
-                if (newer) {
-                    updateBar.setVisibility(View.VISIBLE);
-                    updateBar.setText("نسخة جديدة " + latest + " متاحة — اضغط للتحديث (عندك " + Updater.currentVersion() + ")");
-                } else {
-                    updateBar.setVisibility(View.GONE);
-                }
+                refresh();
             }
 
             @Override
             public void onFailed(String why) {
             }
         });
+    }
+
+    private void checkBundle() {
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final UiBundle.Status st = UiBundle.check(HomeActivity.this);
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        bundleLine = st.message;
+                        if (st.updated) {
+                            build();
+                            refresh();
+                        }
+                    }
+                });
+            }
+        }).start();
     }
 
     private void doUpdate() {
@@ -186,39 +206,19 @@ public class HomeActivity extends Activity implements SyncService.Listener {
             Updater.installFile(this, have);
             return;
         }
-        updateBar.setText("بننزّل نسخة " + latestVersion + "…");
+        Toast.makeText(this, "بننزّل نسخة " + latestVersion + "…", Toast.LENGTH_SHORT).show();
         Updater.downloadAndInstall(this, new Updater.Callback() {
             @Override
             public void onChecked(String latest, boolean newer, boolean downloaded) {
                 latestDownloaded = true;
-                updateBar.setText("النسخة اتنزلت — كمّل التثبيت من شاشة أندرويد");
+                Toast.makeText(HomeActivity.this, "النسخة اتنزلت — كمّل التثبيت من شاشة أندرويد", Toast.LENGTH_LONG).show();
             }
 
             @Override
             public void onFailed(String why) {
-                updateBar.setText("التنزيل فشل — اضغط للتحديث تاني");
+                Toast.makeText(HomeActivity.this, "التنزيل فشل — جرّب تاني", Toast.LENGTH_SHORT).show();
             }
         });
-    }
-
-    private void showMenu() {
-        String versionLine = "عندك النسخة " + Updater.currentVersion()
-                + (latestVersion.isEmpty() ? "" : (" · المتاح " + latestVersion));
-        final String[] items = new String[]{
-                "تحديث التطبيق — " + versionLine,
-                "مشاركة التطبيق",
-                "إغلاق"
-        };
-        new AlertDialog.Builder(this)
-                .setTitle("ووكي توكي")
-                .setItems(items, new DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(DialogInterface dialog, int which) {
-                        if (which == 0) doUpdate();
-                        else if (which == 1) shareApp();
-                    }
-                })
-                .show();
     }
 
     private void shareApp() {
@@ -229,80 +229,14 @@ public class HomeActivity extends Activity implements SyncService.Listener {
         startActivity(Intent.createChooser(send, "شارك التطبيق"));
     }
 
+    // ---------------- screen refresh ----------------
+
     private void refresh() {
-        if (list == null) return;
-        list.removeAllViews();
-        List<String[]> contacts = db.contacts();
-        if (contacts.isEmpty()) {
-            TextView empty = Ui.text(this, "لسه مفيش أرقام.\nاضغط «إضافة رقم» وحط رقم اللي عايز تكلمه.", 15, Ui.MUTED, false);
-            empty.setGravity(Gravity.CENTER);
-            empty.setPadding(0, Ui.dp(this, 50), 0, 0);
-            list.addView(empty);
-            return;
+        if (screen == null) return;
+        screen.refresh();
+        if (screen.bar != null) {
+            screen.setBar("نسخة جديدة {{update.version}} متاحة — اضغط للتحديث (عندك {{version}})", latestNewer);
         }
-        for (final String[] c : contacts) {
-            list.addView(row(c[0], c[1]));
-        }
-    }
-
-    private View row(final String phone, String name) {
-        LinearLayout card = new LinearLayout(this);
-        card.setOrientation(LinearLayout.HORIZONTAL);
-        card.setGravity(Gravity.CENTER_VERTICAL);
-        card.setBackground(Ui.round(Ui.WHITE, this, 16));
-        card.setPadding(Ui.dp(this, 12), Ui.dp(this, 12), Ui.dp(this, 12), Ui.dp(this, 12));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        lp.bottomMargin = Ui.dp(this, 10);
-        card.setLayoutParams(lp);
-        card.setClickable(true);
-        card.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                openChat(phone);
-            }
-        });
-
-        TextView avatar = Ui.text(this, name != null && name.length() > 0 ? name.substring(0, 1) : "?", 18, Ui.WHITE, true);
-        avatar.setGravity(Gravity.CENTER);
-        avatar.setBackground(Ui.round(Ui.HEADER, this, 24));
-        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(Ui.dp(this, 48), Ui.dp(this, 48));
-        alp.rightMargin = Ui.dp(this, 12);
-        card.addView(avatar, alp);
-
-        LinearLayout col = new LinearLayout(this);
-        col.setOrientation(LinearLayout.VERTICAL);
-        TextView n = Ui.text(this, name, 16, Ui.TEXT, true);
-        TextView p = Ui.text(this, phone, 13, Ui.MUTED, false);
-        p.setPadding(0, Ui.dp(this, 2), 0, 0);
-        Db.Msg last = db.lastMessage(phone);
-        if (last != null) {
-            String preview = last.dir == 1 ? "أنت: " : "";
-            preview += "voice".equals(last.kind) ? "● صوت " + Ui.dur(last.dur) : last.body;
-            TextView lp2 = Ui.text(this, preview, 12, Ui.MUTED, false);
-            lp2.setSingleLine(true);
-            lp2.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            lp2.setPadding(0, Ui.dp(this, 2), 0, 0);
-            col.addView(n);
-            col.addView(p);
-            col.addView(lp2);
-        } else {
-            col.addView(n);
-            col.addView(p);
-        }
-        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        card.addView(col, clp);
-
-        TextView call = Ui.pillButton(this, "اتصل", Ui.ACCENT, Ui.WHITE);
-        call.setTextSize(14);
-        call.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                startCall(phone);
-            }
-        });
-        card.addView(call);
-
-        return card;
     }
 
     private void openChat(String phone) {
@@ -327,14 +261,14 @@ public class HomeActivity extends Activity implements SyncService.Listener {
         nameField.setHint("الاسم");
         nameField.setTextSize(16);
         nameField.setSingleLine(true);
-        nameField.setTypeface(Ui.tf(HomeActivity.this));
+        nameField.setTypeface(Ui.tf(this));
         box.addView(nameField);
 
         final EditText phoneField = new EditText(this);
         phoneField.setHint("الرقم مثال 01000000000");
         phoneField.setTextSize(16);
         phoneField.setSingleLine(true);
-        phoneField.setTypeface(Ui.tf(HomeActivity.this));
+        phoneField.setTypeface(Ui.tf(this));
         phoneField.setInputType(InputType.TYPE_CLASS_PHONE);
         box.addView(phoneField);
 
