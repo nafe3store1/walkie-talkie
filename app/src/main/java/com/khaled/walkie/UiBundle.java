@@ -93,7 +93,9 @@ public class UiBundle {
     public static Status check(Context c) {
         Status st = new Status();
         try {
-            JSONObject man = new JSONObject(http(MANIFEST));
+            // cache-buster: the CDN in front of raw.githubusercontent can serve a stale
+            // manifest for a few minutes after a publish
+            JSONObject man = new JSONObject(http(MANIFEST + "?t=" + System.currentTimeMillis()));
             int version = man.optInt("version", 0);
             if (version <= activeVersion(c)) {
                 st.message = "الباندل محدّث (" + activeVersion(c) + ")";
