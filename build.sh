@@ -47,7 +47,7 @@ PASS=$(cat $ROOT/keys/pass.txt)
 echo "== sign"
 $BT/apksigner sign --ks $ROOT/keys/walkie.jks --ks-key-alias walkie \
   --ks-pass pass:$PASS --key-pass pass:$PASS \
-  --out $ROOT/walkie-2.4.apk $OUT/aligned.apk
-$BT/apksigner verify --print-certs $ROOT/walkie-2.4.apk | head -5
-bash $ROOT/check_arabic.sh $ROOT/walkie-2.4.apk
-ls -l $ROOT/walkie-2.4.apk
+  --out $ROOT/walkie-3.0.apk $OUT/aligned.apk
+$BT/apksigner verify --print-certs $ROOT/walkie-3.0.apk | head -5
+bash $ROOT/check_arabic.sh $ROOT/walkie-3.0.apk
+ls -l $ROOT/walkie-3.0.apk
