@@ -47,7 +47,8 @@ public class Renderer {
     public static final String[] ACTIONS = {
             "sendText", "startVoice", "stopVoice", "startCall", "acceptCall", "rejectCall",
             "hangup", "talkDown", "talkUp", "openChat", "addContact", "installUpdate",
-            "shareApp", "pickKind", "playVoice", "toggleRecord", "register", "dismiss"
+            "shareApp", "pickKind", "playVoice", "toggleRecord", "register", "dismiss",
+            "go", "back", "markDone", "unmarkDone"
     };
 
     private static boolean known(String action) {
@@ -111,7 +112,7 @@ public class Renderer {
             if (body == null) body = findBody("bubbles");
             if (body == null) return;
             listBox.removeAllViews();
-            String source = body.optString("source", "");
+            String source = fill(body.optString("source", ""), data.vars());
             List<Map<String, String>> rows = data.rows(source);
             if (rows == null || rows.isEmpty()) {
                 TextView empty = Ui.text(act, fill(body.optString("empty", ""), data.vars()), 15, Ui.MUTED, false);
@@ -190,6 +191,15 @@ public class Renderer {
             String action = o == null ? "" : o.optString("action", "");
             if (!known(action)) return;
             Map<String, String> all = new HashMap<String, String>(ctx == null ? new HashMap<String, String>() : ctx);
+            if (o != null) {
+                java.util.Iterator<String> keys = o.keys();
+                while (keys.hasNext()) {
+                    String k = keys.next();
+                    if ("action".equals(k) || "type".equals(k) || "button".equals(k) || "buttons".equals(k)) continue;
+                    Object v = o.opt(k);
+                    if (v instanceof String) all.put(k, (String) v);
+                }
+            }
             for (Map.Entry<String, EditText> e : fields.entrySet()) {
                 all.put(e.getKey(), e.getValue().getText().toString().trim());
             }
@@ -242,21 +252,51 @@ public class Renderer {
                 pv.setPadding(0, Ui.dp(act, 2), 0, 0);
                 col.addView(pv);
             }
+            String note = fill(row.optString("note", ""), ctx);
+            if (!note.isEmpty()) {
+                TextView nt = Ui.text(act, note, 11, colorOf("header", Ui.HEADER), false);
+                nt.setPadding(0, Ui.dp(act, 3), 0, 0);
+                col.addView(nt);
+            }
             card.addView(col, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
-            JSONObject button = row.optJSONObject("button");
-            if (button != null) {
-                TextView b = Ui.pillButton(act, fill(button.optString("label", ""), ctx),
-                        colorOf("accent", Ui.ACCENT), colorOf("white", Ui.WHITE));
-                b.setTextSize(14);
-                final JSONObject bo = button;
-                b.setOnClickListener(new View.OnClickListener() {
-                    @Override
-                    public void onClick(View v) {
-                        fire(bo, ctx);
-                    }
-                });
-                card.addView(b);
+            JSONArray buttons = row.optJSONArray("buttons");
+            if (buttons != null) {
+                for (int i = 0; i < buttons.length(); i++) {
+                    final JSONObject bo = buttons.optJSONObject(i);
+                    if (bo == null) continue;
+                    if (bo.has("when") && !"1".equals(ctx.get(bo.optString("when")))) continue;
+                    String style = bo.optString("style", "primary");
+                    TextView b = Ui.pillButton(act, fill(bo.optString("label", ""), ctx),
+                            styleBg(this, style), colorOf("white", Ui.WHITE));
+                    b.setTextSize(14);
+                    b.setPadding(Ui.dp(act, 14), Ui.dp(act, 7), Ui.dp(act, 14), Ui.dp(act, 7));
+                    LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                    blp.rightMargin = Ui.dp(act, 6);
+                    b.setOnClickListener(new View.OnClickListener() {
+                        @Override
+                        public void onClick(View v) {
+                            fire(bo, ctx);
+                        }
+                    });
+                    card.addView(b, blp);
+                }
+            } else {
+                JSONObject button = row.optJSONObject("button");
+                if (button != null) {
+                    TextView b = Ui.pillButton(act, fill(button.optString("label", ""), ctx),
+                            colorOf("accent", Ui.ACCENT), colorOf("white", Ui.WHITE));
+                    b.setTextSize(14);
+                    final JSONObject bo = button;
+                    b.setOnClickListener(new View.OnClickListener() {
+                        @Override
+                        public void onClick(View v) {
+                            fire(bo, ctx);
+                        }
+                    });
+                    card.addView(b);
+                }
             }
 
             if (row.has("action")) {
@@ -533,31 +573,14 @@ public class Renderer {
             }
         }
 
-        // ---- chips
+        // ---- chips (top, when the bundle asks for it)
         JSONObject chipsSpec = spec.optJSONObject("chips");
-        if (chipsSpec != null) {
-            LinearLayout row = new LinearLayout(a);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setPadding(Ui.dp(a, 12), Ui.dp(a, 6), Ui.dp(a, 12), 0);
-            List<Map<String, String>> list = data.chips(chipsSpec.optString("source", "kinds"));
-            for (int i = 0; list != null && i < list.size(); i++) {
-                final Map<String, String> c = list.get(i);
-                TextView chip = Ui.pillButton(a, c.get("label"), s.colorOf("white", Ui.WHITE), s.colorOf("muted", Ui.MUTED));
-                chip.setTextSize(13);
-                chip.setPadding(Ui.dp(a, 14), Ui.dp(a, 7), Ui.dp(a, 14), Ui.dp(a, 7));
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-                lp.rightMargin = Ui.dp(a, 8);
-                chip.setOnClickListener(new View.OnClickListener() {
-                    @Override
-                    public void onClick(View v) {
-                        s.handler.run(chipsSpec.optString("action", "pickKind"), c);
-                    }
-                });
-                row.addView(chip, lp);
-                s.chips.add(chip);
-            }
-            root.addView(row);
+        boolean chipsTop = chipsSpec != null && chipsSpec.optBoolean("top", false);
+        if (chipsTop) {
+            root.addView(chipRow(s, chipsSpec, chipsSpec.optString("source", "kinds")), root.getChildCount());
+        }
+        if (chipsSpec != null && !chipsTop) {
+            root.addView(chipRow(s, chipsSpec, chipsSpec.optString("source", "kinds")));
         }
 
         // ---- composer
@@ -636,7 +659,8 @@ public class Renderer {
             box.setPadding(Ui.dp(a, 14), Ui.dp(a, 10), Ui.dp(a, 14), Ui.dp(a, 14));
             box.setBackgroundColor(s.colorOf("bg", Ui.BG));
             TextView b = Ui.pillButton(a, fill(o.optString("label", ""), data.vars()),
-                    s.colorOf("accent", Ui.ACCENT), s.colorOf("white", Ui.WHITE));
+                    o.has("style") ? styleBg(s, o.optString("style")) : s.colorOf("accent", Ui.ACCENT),
+                    s.colorOf("white", Ui.WHITE));
             b.setTextSize(16);
             b.setPadding(0, Ui.dp(a, 15), 0, Ui.dp(a, 15));
             final JSONObject form = o.optJSONObject("form");
@@ -655,6 +679,33 @@ public class Renderer {
 
         s.update();
         return s;
+    }
+
+
+    static LinearLayout chipRow(final Screen s, final JSONObject chipsSpec, String source) {
+        LinearLayout row = new LinearLayout(s.act);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setPadding(Ui.dp(s.act, 12), Ui.dp(s.act, 8), Ui.dp(s.act, 12), Ui.dp(s.act, 4));
+        List<Map<String, String>> list = s.data.chips(source);
+        s.chips.clear();
+        for (int i = 0; list != null && i < list.size(); i++) {
+            final Map<String, String> c = list.get(i);
+            TextView chip = Ui.pillButton(s.act, c.get("label"), s.colorOf("white", Ui.WHITE), s.colorOf("muted", Ui.MUTED));
+            chip.setTextSize(13);
+            chip.setPadding(Ui.dp(s.act, 14), Ui.dp(s.act, 7), Ui.dp(s.act, 14), Ui.dp(s.act, 7));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            lp.rightMargin = Ui.dp(s.act, 8);
+            chip.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    s.handler.run(chipsSpec.optString("action", "pickKind"), c);
+                }
+            });
+            row.addView(chip, lp);
+            s.chips.add(chip);
+        }
+        return row;
     }
 
     /** A menu defined in the bundle: title plus items, each with an action. */
