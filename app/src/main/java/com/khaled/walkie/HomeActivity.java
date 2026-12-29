@@ -1,15 +1,9 @@
 package com.khaled.walkie;
 
 import android.app.Activity;
-import android.app.AlertDialog;
-import android.content.DialogInterface;
 import android.content.Intent;
 import android.os.Build;
 import android.os.Bundle;
-import android.text.InputType;
-import android.view.View;
-import android.widget.EditText;
-import android.widget.LinearLayout;
 import android.widget.Toast;
 
 import org.json.JSONArray;
@@ -149,7 +143,7 @@ public class HomeActivity extends Activity implements SyncService.Listener, Rend
         } else if ("startCall".equals(action)) {
             startCall(ctx.get("phone"));
         } else if ("addContact".equals(action)) {
-            showAddDialog();
+            addContact(ctx.get("name"), ctx.get("phone"));
         } else if ("installUpdate".equals(action)) {
             doUpdate();
         } else if ("shareApp".equals(action)) {
@@ -252,60 +246,31 @@ public class HomeActivity extends Activity implements SyncService.Listener, Rend
         startActivity(i);
     }
 
-    private void showAddDialog() {
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(Ui.dp(this, 20), Ui.dp(this, 16), Ui.dp(this, 20), Ui.dp(this, 8));
-
-        final EditText nameField = new EditText(this);
-        nameField.setHint("الاسم");
-        nameField.setTextSize(16);
-        nameField.setSingleLine(true);
-        nameField.setTypeface(Ui.tf(this));
-        box.addView(nameField);
-
-        final EditText phoneField = new EditText(this);
-        phoneField.setHint("الرقم مثال 01000000000");
-        phoneField.setTextSize(16);
-        phoneField.setSingleLine(true);
-        phoneField.setTypeface(Ui.tf(this));
-        phoneField.setInputType(InputType.TYPE_CLASS_PHONE);
-        box.addView(phoneField);
-
-        new AlertDialog.Builder(this)
-                .setTitle("إضافة رقم")
-                .setView(box)
-                .setPositiveButton("حفظ", new DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(DialogInterface dialog, int which) {
-                        final String name = nameField.getText().toString().trim();
-                        String phone = phoneField.getText().toString().trim();
-                        if (phone.replaceAll("[^0-9]", "").length() < 8) {
-                            Toast.makeText(HomeActivity.this, "رقم غير صحيح", Toast.LENGTH_SHORT).show();
-                            return;
-                        }
-                        if (!phone.startsWith("+")) {
-                            if (phone.startsWith("00")) phone = "+" + phone.substring(2);
-                            else if (phone.startsWith("0")) phone = "+20" + phone.substring(1);
-                            else phone = "+" + phone;
-                        }
-                        final String finalPhone = phone;
-                        final String finalName = name.isEmpty() ? phone : name;
-                        db.addContact(finalPhone, finalName);
-                        refresh();
-                        new Thread(new Runnable() {
-                            @Override
-                            public void run() {
-                                try {
-                                    Api.addContact(prefs.token(), finalPhone, finalName);
-                                } catch (Exception ignored) {
-                                }
-                            }
-                        }).start();
-                    }
-                })
-                .setNegativeButton("إلغاء", null)
-                .show();
+    private void addContact(String rawName, String rawPhone) {
+        String name = rawName == null ? "" : rawName.trim();
+        String phone = rawPhone == null ? "" : rawPhone.trim();
+        if (phone.replaceAll("[^0-9]", "").length() < 8) {
+            Toast.makeText(this, "رقم غير صحيح", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (!phone.startsWith("+")) {
+            if (phone.startsWith("00")) phone = "+" + phone.substring(2);
+            else if (phone.startsWith("0")) phone = "+20" + phone.substring(1);
+            else phone = "+" + phone;
+        }
+        final String finalPhone = phone;
+        final String finalName = name.isEmpty() ? phone : name;
+        db.addContact(finalPhone, finalName);
+        refresh();
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    Api.addContact(prefs.token(), finalPhone, finalName);
+                } catch (Exception ignored) {
+                }
+            }
+        }).start();
     }
 
     private void syncContacts() {
