@@ -132,6 +132,17 @@ public class Api {
         return get("/thread?peer=" + URLEncoder.encode(peer, "UTF-8"), token);
     }
 
+    public static JSONObject markDone(String token, long id, boolean done) throws Exception {
+        JSONObject b = new JSONObject();
+        b.put("id", id);
+        b.put("done", done ? 1 : 0);
+        return post("/done", b, token);
+    }
+
+    public static JSONArray requests(String token) throws Exception {
+        return get("/requests", token).optJSONArray("requests");
+    }
+
     public static JSONObject ring(String token, String to) throws Exception {
         JSONObject b = new JSONObject();
         b.put("to", to);
