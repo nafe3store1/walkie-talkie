@@ -31,11 +31,11 @@ call_css = """
   .cpeer{color:%(onDark)s;font-size:14px;margin-top:4px;direction:ltr}
   .cstate{color:%(onDarkDim)s;font-size:16px;margin-top:12px}
   .ctimer{color:%(onDarkFaint)s;font-size:15px;margin-top:6px}
-  .cdiag{color:%(onDarkFaint)s;font-size:11px;margin-top:8px;direction:rtl}
+  .cdiag{color:#CFE8E0;font-size:13px;margin-top:10px;direction:rtl;line-height:20px}
   .flex{flex:1}
   .talk{width:210px;height:150px;border-radius:70px;background:%(accent)s;color:#fff;font-size:19px;font-weight:700;
         display:flex;align-items:center;justify-content:center;margin-bottom:14px}
-  .chint{color:%(onDarkFaint)s;font-size:12px;padding-bottom:22px;line-height:18px}
+  .chint{color:%(onDarkFaint)s;font-size:13px;padding-bottom:22px;line-height:19px}
   .cend{background:%(red)s;color:#fff;font-size:16px;font-weight:700;padding:14px 34px;border-radius:24px}
 """ % theme
 
@@ -46,7 +46,7 @@ call_body = """
   <div class="cpeer">+201101477509</div>
   <div class="cstate">الخط الحي شغال — اضغط واتكلم</div>
   <div class="ctimer">01:24</div>
-  <div class="cdiag">تشخيص: المايك شغال · بتبعت 3/ث · بتوصل 3/ث · بيتشغل 3/ث · كتم 0 · أخطاء 0</div>
+  <div class="cdiag">تشخيص: المايك شغال · مرسل 3 · مستلم 3 · مشغّل 3 · كتم 0 · أخطاء 0</div>
   <div class="flex"></div>
   <div class="talk">اضغط واتكلم</div>
   <div class="chint">اضغط واتكلم — وسيب لما تخلص. طول ما أنت ضاغط مش هتسمع الطرف التاني.</div>
