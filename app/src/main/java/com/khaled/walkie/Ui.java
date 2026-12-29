@@ -22,6 +22,19 @@ public class Ui {
     public static final int LINE = 0xFFE2E8EA;
     public static final int BUBBLE_MINE = 0xFFD9FDD3;
 
+    /** Parses "#RRGGBB" or "#AARRGGBB"; anything unparseable falls back. */
+    public static int color(String hex, int fallback) {
+        try {
+            if (hex == null) return fallback;
+            String h = hex.trim();
+            if (h.startsWith("#")) h = h.substring(1);
+            if (h.length() == 6) return (int) (0xFF000000L | Long.parseLong(h, 16));
+            if (h.length() == 8) return (int) Long.parseLong(h, 16);
+        } catch (Exception ignored) {
+        }
+        return fallback;
+    }
+
     public static int dp(Context c, float v) {
         return Math.round(v * c.getResources().getDisplayMetrics().density);
     }
