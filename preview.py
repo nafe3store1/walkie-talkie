@@ -76,9 +76,9 @@ def fill(t, ctx):
 
 def home():
     scr = screens['home']
-    v = {'name': 'خالد', 'phone': '+201500099916', 'version': '2.4',
-         'update.available': '1', 'update.version': '3.0',
-         'updateLine': ' · المتاح 3.0'}
+    v = {'name': 'خالد', 'phone': '+201500099916', 'version': '3.1',
+         'update.available': '1', 'update.version': '3.2',
+         'updateLine': ' · المتاح 3.2', 'requests.count': '2'}
     parts = [header_html(scr, v)]
     y = 76
     for el in scr['body']:
@@ -105,8 +105,12 @@ def home():
                         fill(row['subtitle'], ctx), fill(row.get('preview', ''), ctx),
                         fill(row['button']['label'], ctx)))
                 y += 106
-    for f in scr.get('footer', []):
-        parts.append('<div class="addb">%s</div>' % fill(f['label'], v))
+    items = scr.get('footer', [])
+    for i, f in enumerate(items):
+        bottom = 14 + (len(items) - 1 - i) * 62
+        bg = theme['header'] if f.get('style') == 'header' else theme['accent']
+        parts.append('<div class="addb" style="bottom:%dpx;background:%s">%s</div>'
+                     % (bottom, bg, fill(f['label'], v)))
     html = '<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><style>%s</style></head><body>%s</body></html>'
     return html % (BASE_CSS, '\n'.join(parts))
 
