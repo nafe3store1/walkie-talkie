@@ -1,0 +1,124 @@
+{
+  "version": 2,
+  "theme": {
+    "bg": "#F2F5F7",
+    "header": "#0B6E5B",
+    "accent": "#16A34A",
+    "red": "#DC2626",
+    "text": "#10231F",
+    "muted": "#5B6B67",
+    "white": "#FFFFFF",
+    "bubbleMine": "#D9FDD3",
+    "warnBg": "#FFE58A",
+    "warnText": "#4A3B00"
+  },
+  "screens": {
+    "home": {
+      "header": {
+        "title": "ووكي توكي",
+        "subtitle": "{{name}} · {{phone}}",
+        "actions": [
+          {
+            "label": "مشاركة",
+            "style": "ghost",
+            "action": "shareApp"
+          },
+          {
+            "label": "☰",
+            "style": "ghost",
+            "dialog": {
+              "title": "ووكي توكي",
+              "items": [
+                {
+                  "label": "تحديث التطبيق — عندك النسخة {{version}}{{updateLine}}",
+                  "action": "installUpdate"
+                },
+                {
+                  "label": "مشاركة التطبيق",
+                  "action": "shareApp"
+                },
+                {
+                  "label": "إغلاق",
+                  "action": "dismiss"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "body": [
+        {
+          "type": "bar",
+          "when": "update.available",
+          "text": "نسخة جديدة {{update.version}} متاحة — اضغط للتحديث (عندك {{version}})",
+          "action": "installUpdate"
+        },
+        {
+          "type": "list",
+          "source": "contacts",
+          "empty": "لسه مفيش أرقام.\nاضغط «إضافة رقم» وحط رقم اللي عايز تكلمه.",
+          "row": {
+            "avatar": "{{initial}}",
+            "title": "{{name}}",
+            "subtitle": "{{phone}}",
+            "preview": "{{preview}}",
+            "action": "openChat",
+            "button": {
+              "label": "اتصل",
+              "action": "startCall"
+            }
+          }
+        }
+      ],
+      "footer": [
+        {
+          "label": "＋  إضافة رقم",
+          "action": "addContact"
+        }
+      ]
+    },
+    "chat": {
+      "header": {
+        "title": "{{peerName}}",
+        "subtitle": "{{peer}}",
+        "actions": [
+          {
+            "label": "اتصل",
+            "style": "primary",
+            "action": "startCall"
+          }
+        ]
+      },
+      "body": [
+        {
+          "type": "bubbles",
+          "source": "messages",
+          "empty": "ابدأ الكلام — دوس ● وسجّل أول صوت.",
+          "row": {
+            "tag": "{{tag}}",
+            "text": "{{text}}",
+            "voice": "{{voice}}",
+            "meta": "{{meta}}",
+            "action": "playVoice"
+          }
+        }
+      ],
+      "chips": {
+        "source": "kinds",
+        "action": "pickKind"
+      },
+      "composer": {
+        "hint": "{{hint}}",
+        "button": {
+          "label": "إرسال",
+          "action": "sendText"
+        },
+        "side": {
+          "label": "{{micLabel}}",
+          "style": "",
+          "action": "toggleRecord"
+        }
+      }
+    }
+  }
+}
