@@ -8,6 +8,9 @@ cd $ROOT
 rm -rf $OUT
 mkdir -p $OUT/compiled $OUT/gen $OUT/classes $OUT/dex $ROOT/keys
 
+echo "== bundle check"
+python3 $ROOT/validate_bundle.py $ROOT/app/src/main/assets/ui.json
+
 echo "== resources"
 $BT/aapt2 compile --dir app/src/main/res -o $OUT/compiled/res.zip
 $BT/aapt2 link -o $OUT/base.apk -I $PLATFORM \
@@ -47,7 +50,7 @@ PASS=$(cat $ROOT/keys/pass.txt)
 echo "== sign"
 $BT/apksigner sign --ks $ROOT/keys/walkie.jks --ks-key-alias walkie \
   --ks-pass pass:$PASS --key-pass pass:$PASS \
-  --out $ROOT/walkie-3.0.apk $OUT/aligned.apk
-$BT/apksigner verify --print-certs $ROOT/walkie-3.0.apk | head -5
-bash $ROOT/check_arabic.sh $ROOT/walkie-3.0.apk
-ls -l $ROOT/walkie-3.0.apk
+  --out $ROOT/walkie-3.2.apk $OUT/aligned.apk
+$BT/apksigner verify --print-certs $ROOT/walkie-3.2.apk | head -5
+bash $ROOT/check_arabic.sh $ROOT/walkie-3.2.apk
+ls -l $ROOT/walkie-3.2.apk
