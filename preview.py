@@ -77,8 +77,8 @@ def fill(t, ctx):
 def home():
     scr = screens['home']
     v = {'name': 'خالد', 'phone': '+201500099916', 'version': '2.4',
-         'update.available': '1', 'update.version': '2.5',
-         'updateLine': ' · المتاح 2.5'}
+         'update.available': '1', 'update.version': '3.0',
+         'updateLine': ' · المتاح 3.0'}
     parts = [header_html(scr, v)]
     y = 76
     for el in scr['body']:
