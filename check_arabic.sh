@@ -9,7 +9,7 @@ import sys
 apk=sys.argv[1]
 d=open('/tmp/check.dex','rb').read()
 bad=d.count(b'\xef\xbf\xbd')
-need=['ووكي توكي','اضغط واتكلم','إضافة رقم','في الطابور','اسمح للتطبيق بالمايك']
+need=['ووكي توكي','اضغط واتكلم','في الطابور','اسمح للتطبيق بالمايك']
 missing=[n for n in need if n.encode('utf-8') not in d]
 print('replacement chars (U+FFFD):', bad)
 print('missing literals:', missing)
@@ -20,7 +20,7 @@ import zipfile
 z=zipfile.ZipFile(apk)
 ui=z.read('assets/ui.json')
 ui_bad=ui.count(b'\xef\xbf\xbd')
-need_ui=['ووكي توكي','إضافة رقم','اتصل','إرسال']
+need_ui=['ووكي توكي','إضافة رقم','اتصل','إرسال','قبول','إنهاء المكالمة']
 missing_ui=[n for n in need_ui if n.encode('utf-8') not in ui]
 print('bundle: replacement chars', ui_bad, 'missing', missing_ui)
 if ui_bad>0 or missing_ui:
